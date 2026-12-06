@@ -331,3 +331,12 @@ test('account view pool enforces LRU cap, staggers 60s background refreshes, and
   pool.delete('acct_0000000000000001');
   assert.equal(pool.nextAccountToWarm({ accounts, activeId: 'acct_0000000000000003' })?.id, 'default');
 });
+
+test('chrome.html places the native title-bar account switcher next to the app menu on the left', () => {
+  const chrome = readFileSync(path.join(__dirname, '..', 'chrome.html'), 'utf8');
+  assert.doesNotMatch(chrome, /#account-switcher\s*\{[^}]*margin-left:\s*auto/, 'account switcher should stay beside the app menu instead of jumping to the far right');
+  const appMenuIndex = chrome.indexOf('id="app-menu"');
+  const switcherIndex = chrome.indexOf('id="account-switcher"');
+  const activityIndex = chrome.indexOf('id="computer-activity"');
+  assert.ok(appMenuIndex > 0 && switcherIndex > appMenuIndex && switcherIndex < activityIndex, 'account switcher sits immediately after the app menu button');
+});
