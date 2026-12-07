@@ -11,6 +11,10 @@ on:
         description: Verify only the Windows build
         type: boolean
         default: false
+      mac_only:
+        description: Verify only the Mac builds (takes precedence over Windows only)
+        type: boolean
+        default: false
 
 concurrency:
   group: desktop-release
@@ -22,7 +26,7 @@ permissions:
 jobs:
   windows:
     name: win/x64
-    if: github.repository == '1904-ai/1904_dashboard'
+    if: github.repository == '1904AI/1904_dashboard' && (github.event_name != 'workflow_dispatch' || !inputs.mac_only)
     runs-on: windows-2025
     environment: desktop-release
     timeout-minutes: 60
@@ -67,7 +71,7 @@ jobs:
 
   mac:
     name: mac/${{ matrix.arch }}
-    if: github.repository == '1904-ai/1904_dashboard' && (github.event_name != 'workflow_dispatch' || !inputs.windows_only)
+    if: github.repository == '1904AI/1904_dashboard' && (github.event_name != 'workflow_dispatch' || !inputs.windows_only || inputs.mac_only)
     runs-on: ${{ matrix.runner }}
     environment: desktop-release
     timeout-minutes: 60

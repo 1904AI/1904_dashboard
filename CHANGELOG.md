@@ -56,4 +56,4 @@
 - Restore the previous window size and position when reopening the app.
 - Open release notes from Help and restart to apply a downloaded update in builds with a configured update feed.
 
-See [GitHub Releases](https://github.com/1904-ai/1904_dashboard/releases) for available packages.
+See [GitHub Releases](https://github.com/1904AI/1904_dashboard/releases) for available packages.
