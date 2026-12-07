@@ -30,3 +30,22 @@ test('createDeviceInfoReader returns cached hardware model and OS version withou
   assert.equal('hostname' in first, false);
   assert.equal('username' in first, false);
 });
+
+test('Windows device model uses reg.exe with windowsHide and falls back to hidden PowerShell', async () => {
+  const calls = [];
+  const reader = createDeviceInfoReader({
+    platform: 'win32',
+    arch: 'x64',
+    release: '10.0.22631',
+    run: (cmd, args, opts, cb) => {
+      calls.push({ cmd, args, windowsHide: opts?.windowsHide });
+      if (cmd === 'reg.exe') return cb(null, '\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\BIOS\r\n    SystemProductName    REG_SZ    ThinkPad X1 Carbon\r\n');
+      cb(new Error('should not fall back when reg.exe succeeds'));
+    },
+  });
+  const info = await reader();
+  assert.deepEqual(info, { osName: 'Windows', osVersion: '10.0.22631', arch: 'x64', deviceModel: 'ThinkPad X1 Carbon' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd, 'reg.exe');
+  assert.equal(calls[0].windowsHide, true);
+});

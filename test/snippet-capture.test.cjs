@@ -99,7 +99,7 @@ test('opens on the display under the pointer, switches display, and returns only
   assert.equal(await f.dashboardCommand('attach', {}), null);
   const initial = await f.command('initial');
   assert.equal(initial.displayIndex, 0);
-  assert.equal(initial.image, 'data:image/png;base64,full-source');
+  assert.equal(initial.image, `data:image/png;base64,${Buffer.from('full-source').toString('base64')}`);
   const switched = await f.command('display', 1);
   assert.equal(f.overlay.bounds.x, 0);
   const rect = { x: 12, y: 20, width: 180, height: 90 };

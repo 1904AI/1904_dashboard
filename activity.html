@@ -7,10 +7,14 @@
   <style>
     :root { color-scheme: dark; --canvas: #121416; --panel: #181b1e; --text: #e2e7ec; --muted: #9aa5b0; --line: #ffffff18;
       --hover: #ffffff14; --edge: #ffffff38; --code: #0b0d0f; --error: #f0a19c; --run: #5cc489; --wait: #d9a441; --bad: #e5706b; }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) { color-scheme: light; --canvas: #f6f8fa; --panel: #ffffff; --text: #20262d; --muted: #59636e; --line: #00000016;
+        --hover: #0000000c; --edge: #00000030; --code: #eef1f4; --error: #b42318; --run: #1f7a46; --wait: #8a5d00; --bad: #b42318; }
+    }
     :root[data-theme="light"] { color-scheme: light; --canvas: #f6f8fa; --panel: #ffffff; --text: #20262d; --muted: #59636e; --line: #00000016;
       --hover: #0000000c; --edge: #00000030; --code: #eef1f4; --error: #b42318; --run: #1f7a46; --wait: #8a5d00; --bad: #b42318; }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--canvas); color: var(--text); font: 400 13px/1.45 system-ui, sans-serif; }
+    body { margin: 0; background: var(--canvas); color: var(--text); font: 400 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
     header { position: sticky; top: 0; z-index: 1; padding: 14px 20px 12px; background: var(--canvas); border-bottom: 1px solid var(--line); }
     h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
     .header-row { display: flex; align-items: center; gap: 12px; }

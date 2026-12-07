@@ -241,13 +241,20 @@ window.addEventListener('DOMContentLoaded', () => {
     $('command-box').scrollIntoView?.({ block: 'nearest' });
     $('command').focus();
   });
-  $('command').addEventListener('scroll', checkScrolled, { passive: true });
-  window.addEventListener('resize', checkScrolled);
+  let scrollFrame = 0;
+  const scheduleCheckScrolled = () => {
+    if (scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      checkScrolled();
+    });
+  };
+  $('command').addEventListener('scroll', scheduleCheckScrolled, { passive: true });
+  window.addEventListener('resize', scheduleCheckScrolled);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       event.preventDefault();
       answer('decline');
     }
   });
-  ipcRenderer.send('1904:approval-ready');
 });

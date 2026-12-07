@@ -51,9 +51,57 @@ function createComputerLink({ dir, safeStorage, now = Date.now, folderProblem = 
   let token;
   let proofKey;
   let seenWritten = 0;
+  let linkCache;
+  let linkLoaded = false;
+  let settingsCache;
+  let settingsLoaded = false;
+  let foldersCache;
+  let foldersLoaded = false;
+
+  function readLinkFile() {
+    if (!linkLoaded) {
+      linkCache = readJson(linkFile);
+      linkLoaded = true;
+    }
+    return linkCache;
+  }
+
+  function writeLinkFile(value) {
+    writeJson(linkFile, value);
+    linkCache = value;
+    linkLoaded = true;
+  }
+
+  function readSettingsFile() {
+    if (!settingsLoaded) {
+      settingsCache = readJson(settingsFile);
+      settingsLoaded = true;
+    }
+    return settingsCache;
+  }
+
+  function writeSettingsFile(value) {
+    writeJson(settingsFile, value);
+    settingsCache = value;
+    settingsLoaded = true;
+  }
+
+  function readFoldersFile() {
+    if (!foldersLoaded) {
+      foldersCache = readJson(foldersFile) || {};
+      foldersLoaded = true;
+    }
+    return foldersCache;
+  }
+
+  function writeFoldersFile(value) {
+    writeJson(foldersFile, value);
+    foldersCache = value;
+    foldersLoaded = true;
+  }
 
   function stored() {
-    const value = readJson(linkFile);
+    const value = readLinkFile();
     if (!value || !computerId(value.id) || typeof value.token !== 'string' || !value.token) return undefined;
     return {
       id: value.id, name: label(value.name, COMPUTER_NAME_MAX) || 'This computer', token: value.token,
@@ -70,7 +118,7 @@ function createComputerLink({ dir, safeStorage, now = Date.now, folderProblem = 
     try {
       const { value: plain, refresh } = await decrypt(value[field]);
       if (!TOKEN.test(plain)) return undefined;
-      if (refresh) writeJson(linkFile, { ...readJson(linkFile), [field]: await encrypt(plain) });
+      if (refresh) writeLinkFile({ ...readLinkFile(), [field]: await encrypt(plain) });
       return plain;
     } catch {
       console.warn('1904 Desktop could not read this computer’s 1904 key.');
@@ -103,25 +151,31 @@ function createComputerLink({ dir, safeStorage, now = Date.now, folderProblem = 
 
   const folders = {
     all() {
-      const value = readJson(foldersFile) || {};
+      const value = readFoldersFile();
       return Object.fromEntries(Object.entries(value).filter(([appId, entry]) =>
         appKey(appId) && entry && typeof entry.path === 'string' && path.isAbsolute(entry.path) && !folderProblem(entry.path)));
     },
     get(appId) {
-      return appKey(appId) && Object.hasOwn(folders.all(), appId) ? folders.all()[appId].path : undefined;
+      if (!appKey(appId)) return undefined;
+      const value = readFoldersFile();
+      if (!Object.hasOwn(value, appId)) return undefined;
+      const entry = value[appId];
+      return entry && typeof entry.path === 'string' && path.isAbsolute(entry.path) && !folderProblem(entry.path)
+        ? entry.path
+        : undefined;
     },
     set(appId, folder, app = {}) {
       if (!appKey(appId) || typeof folder !== 'string' || !path.isAbsolute(folder) || folderProblem(folder)) return false;
       const value = folders.all();
       value[appId] = { path: folder, name: label(app.name) || '', repo: label(app.repo) || '' };
-      writeJson(foldersFile, value);
+      writeFoldersFile(value);
       return true;
     },
     reset(appId) {
       const value = folders.all();
       if (!appKey(appId) || !Object.hasOwn(value, appId)) return false;
       delete value[appId];
-      writeJson(foldersFile, value);
+      writeFoldersFile(value);
       return true;
     },
   };
@@ -150,23 +204,23 @@ function createComputerLink({ dir, safeStorage, now = Date.now, folderProblem = 
     async save({ id, name, token: plain, proofKey: key, account }) {
       if (!(await encryptionAvailable())) throw new Error('Secure storage is not available.');
       const email = label(account, 254);
-      writeJson(linkFile, { id, name, ...(email ? { account: email } : {}), token: await encrypt(plain), proofKey: await encrypt(key), seenAt: now() });
+      writeLinkFile({ id, name, ...(email ? { account: email } : {}), token: await encrypt(plain), proofKey: await encrypt(key), seenAt: now() });
       token = plain;
       proofKey = key;
     },
     rename(name) {
-      const value = readJson(linkFile);
+      const value = readLinkFile();
       const clean = label(name, COMPUTER_NAME_MAX);
       if (!value || !clean || value.name === clean) return;
-      writeJson(linkFile, { ...value, name: clean });
+      writeLinkFile({ ...value, name: clean });
     },
     /** 1904 answered a poll. Kept so a later 401 can tell a lapsed pairing from a revoked one. */
     touch() {
       if (now() - seenWritten < SEEN_WRITE_MS) return;
-      const value = readJson(linkFile);
+      const value = readLinkFile();
       if (!value) return;
       seenWritten = now();
-      writeJson(linkFile, { ...value, seenAt: seenWritten });
+      writeLinkFile({ ...value, seenAt: seenWritten });
     },
     /** When this computer last heard from 1904, as far as it recorded. */
     seenAt() {
@@ -176,15 +230,17 @@ function createComputerLink({ dir, safeStorage, now = Date.now, folderProblem = 
       token = undefined;
       proofKey = undefined;
       seenWritten = 0;
+      linkCache = undefined;
+      linkLoaded = true;
       removeFile(linkFile);
     },
     folders,
     /** The Pause switch survives a restart. */
     paused() {
-      return readJson(settingsFile)?.paused === true;
+      return readSettingsFile()?.paused === true;
     },
     setPaused(paused) {
-      writeJson(settingsFile, { ...readJson(settingsFile), paused: paused === true });
+      writeSettingsFile({ ...readSettingsFile(), paused: paused === true });
     },
   };
 }

@@ -98,6 +98,7 @@ let warmPreloadTimer;
 let systemSuspended = false;
 const configuredPartitions = new Set();
 const partitionByContents = new WeakMap();
+const lastViewBounds = new WeakMap();
 let taskTitleBar = false;
 // Set by the Agents page while a task's tab strip is on screen: Ctrl/Cmd+T, Ctrl/Cmd+W and Ctrl+Tab then
 // drive its tabs. Off, every key does what it always did, so Ctrl/Cmd+W closes the window.
@@ -356,7 +357,7 @@ async function openCopiedLink() {
   const isTaskLink = url?.pathname === '/agents' || url?.pathname === '/agents-beta2';
   const isEmailLink = url?.pathname === '/api/auth/magic/verify' && url.searchParams.has('token');
   if (url?.origin !== ORIGIN || !(isTaskLink || isEmailLink)) {
-    dialog.showMessageBoxSync(mainWindow, {
+    await dialog.showMessageBox(mainWindow, {
       type: 'info',
       message: 'Copy a 1904 task or email sign-in link first',
       detail: 'Copy the link address from your browser or the sign-in email, then choose Open Copied 1904 Link again.',
@@ -567,14 +568,28 @@ function activeTheme() {
 }
 
 function syncTitleBar() {
+  const desiredSource = dashboardTheme ?? 'system';
+  if (nativeTheme.themeSource !== desiredSource) {
+    nativeTheme.themeSource = desiredSource;
+  }
   const theme = activeTheme();
   const palette = PALETTE[theme];
+  for (const entry of accountViews.all()) {
+    if (entry.view && entry.contents && !entry.contents.isDestroyed()) {
+      entry.view.setBackgroundColor(palette.color);
+    }
+  }
   if (activityWindow && !activityWindow.isDestroyed()) {
     activityWindow.setBackgroundColor(palette.color);
     activityWindow.webContents.send('1904:activity-theme', theme);
   }
   if (deployWindow && !deployWindow.isDestroyed()) {
+    deployWindow.setBackgroundColor(palette.color);
     deployWindow.webContents.send('1904:deploy-theme', theme);
+  }
+  if (secretWindow && !secretWindow.isDestroyed()) {
+    secretWindow.setBackgroundColor(palette.color);
+    secretWindow.webContents.send('1904:secret-theme', theme);
   }
   if (browserConnectWindow && !browserConnectWindow.isDestroyed()) {
     browserConnectWindow.setBackgroundColor(palette.color);
@@ -596,6 +611,40 @@ function syncTitleBar() {
   if (process.platform !== 'darwin') mainWindow.setTitleBarOverlay({ ...palette, height: CHROME_HEIGHT });
   mainWindow.webContents.send('1904:chrome-theme', theme);
   mainWindow.webContents.send('1904:chrome-task-title-bar', taskTitleBar);
+}
+
+/** Shows a window once its first frame is ready (with a short fallback timer) to avoid blank-window flashes. */
+function revealWhenReady(win, { focus = true, maximize = false, fallbackMs = 600 } = {}) {
+  let shown = false;
+  const reveal = () => {
+    if (shown || !win || win.isDestroyed()) return;
+    shown = true;
+    clearTimeout(timer);
+    if (maximize && !win.isMaximized()) win.maximize();
+    if (focus) {
+      win.show();
+      win.focus();
+    } else {
+      win.showInactive();
+    }
+  };
+  const timer = setTimeout(reveal, fallbackMs);
+  timer.unref?.();
+  win.once('ready-to-show', reveal);
+  win.once('closed', () => clearTimeout(timer));
+}
+
+function clampWindowToWorkArea(win, preferred, minimum) {
+  try {
+    const anchor = mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : win.getBounds();
+    const area = screen.getDisplayMatching(anchor).workArea;
+    if (area.width < preferred.width + 48 || area.height < preferred.height + 48) {
+      const width = Math.min(preferred.width, Math.max(minimum.width, area.width - 48));
+      const height = Math.min(preferred.height, Math.max(minimum.height, area.height - 48));
+      win.setSize(width, height);
+      win.center();
+    }
+  } catch { /* default size applies */ }
 }
 
 // ── Windows bottom-right task notification drawer ─────────────────────────
@@ -652,7 +701,12 @@ function taskNoticeWindowNow() {
   });
   win.setAlwaysOnTop(true, 'pop-up-menu');
   taskNoticeWindow = win;
+  const onDisplayChange = () => {
+    if (taskNoticeWindow === win && !win.isDestroyed() && win.isVisible()) positionTaskNoticeWindow(taskNoticeHeight);
+  };
+  screen.on('display-metrics-changed', onDisplayChange);
   win.on('closed', () => {
+    screen.removeListener('display-metrics-changed', onDisplayChange);
     if (taskNoticeWindow === win) {
       taskNoticeWindow = undefined;
       taskNoticeLoaded = undefined;
@@ -739,16 +793,25 @@ function setTaskTitleBar(active) {
   sizeDashboard();
 }
 
-function sizeView(view, win, fullHeight) {
+function applyViewBounds(view, next) {
+  const prev = lastViewBounds.get(view);
+  if (prev && prev.x === next.x && prev.y === next.y && prev.width === next.width && prev.height === next.height) return;
+  lastViewBounds.set(view, next);
+  view.setBounds(next);
+}
+
+function sizeView(view, win, fullHeight, contentSize) {
   if (!win || win.isDestroyed() || !view) return;
-  const [width, height] = win.getContentSize();
+  const [width, height] = contentSize || win.getContentSize();
   const y = fullHeight ? 0 : CHROME_HEIGHT;
-  view.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
+  applyViewBounds(view, { x: 0, y, width, height: Math.max(0, height - y) });
 }
 
 function sizeDashboard() {
-  sizeView(dashboardView, mainWindow, taskTitleBar);
-  sizeFindBar();
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const contentSize = mainWindow.getContentSize();
+  sizeView(dashboardView, mainWindow, taskTitleBar, contentSize);
+  sizeFindBar(contentSize);
 }
 
 function isFindBarPage(url) {
@@ -765,9 +828,9 @@ function isFindBarSender(event) {
     event.senderFrame === event.sender.mainFrame && isFindBarPage(event.senderFrame?.url);
 }
 
-function sizeFindBar() {
-  if (!mainWindow || mainWindow.isDestroyed() || !findView) return;
-  findView.setBounds(findBarBounds(mainWindow.getContentSize(), { fullHeight: taskTitleBar, chromeHeight: CHROME_HEIGHT }));
+function sizeFindBar(contentSize) {
+  if (!findOpen || !mainWindow || mainWindow.isDestroyed() || !findView) return;
+  applyViewBounds(findView, findBarBounds(contentSize || mainWindow.getContentSize(), { chromeHeight: CHROME_HEIGHT }));
 }
 
 function ensureFindView() {
@@ -776,9 +839,9 @@ function ensureFindView() {
   const view = new WebContentsView({
     webPreferences: { ...SAFE_PREFERENCES, preload: path.join(__dirname, 'find-bar-preload.cjs') },
   });
+  view.setBackgroundColor('#00000000');
   findView = view;
   mainWindow.contentView.addChildView(view);
-  sizeFindBar();
   view.setVisible(false);
   findViewLoaded = view.webContents.loadFile(FIND_BAR_PAGE).catch(() => {});
   view.webContents.on('dom-ready', () => {
@@ -842,9 +905,12 @@ function installChromeHandlers() {
   ipcMain.on('1904:task-tab-keys', (event, active) => {
     if (isTaskTitleBarSender(event) && isTaskTitleBarPage(event.senderFrame?.url) && typeof active === 'boolean') taskTabKeys = active;
   });
-  ipcMain.on('1904:task-title-bar-menu', (event) => {
+  ipcMain.on('1904:task-title-bar-menu', (event, coords) => {
     if (!taskTitleBar || !isTaskTitleBarSender(event)) return;
-    Menu.getApplicationMenu()?.popup({ window: mainWindow, x: process.platform === 'darwin' ? 82 : 12, y: CHROME_HEIGHT });
+    const defaultX = process.platform === 'darwin' ? (mainWindow?.isFullScreen() ? 12 : 82) : 12;
+    const x = Number.isFinite(coords?.x) ? Math.max(0, Math.round(coords.x)) : defaultX;
+    const y = Number.isFinite(coords?.y) ? Math.max(0, Math.round(coords.y)) : CHROME_HEIGHT;
+    Menu.getApplicationMenu()?.popup({ window: mainWindow, x, y });
   });
   ipcMain.on('1904:find-open', (event) => {
     if (event.sender !== dashboardContents || event.senderFrame !== event.sender.mainFrame || !is1904(event.senderFrame?.url)) return;
@@ -917,8 +983,16 @@ function installChromeHandlers() {
   const wakeCoordinator = createWakeCoordinator({
     isOnline: () => net.isOnline(),
     closeConnections: () => {
-      const ses = dashboardContents && !dashboardContents.isDestroyed() ? dashboardContents.session : undefined;
-      return ses && typeof ses.closeAllConnections === 'function' ? ses.closeAllConnections() : undefined;
+      const sessions = new Set();
+      if (dashboardContents && !dashboardContents.isDestroyed() && dashboardContents.session) {
+        sessions.add(dashboardContents.session);
+      }
+      for (const entry of accountViews.all()) {
+        if (entry.contents && !entry.contents.isDestroyed() && entry.contents.session) {
+          sessions.add(entry.contents.session);
+        }
+      }
+      return Promise.allSettled([...sessions].map(ses => (typeof ses.closeAllConnections === 'function' ? ses.closeAllConnections() : undefined)));
     },
     notifyResume: () => {
       if (systemSuspended) return;
@@ -926,6 +1000,7 @@ function installChromeHandlers() {
       else if (dashboardContents && !dashboardContents.isDestroyed() && is1904(dashboardContents.getURL())) {
         dashboardContents.send('1904:resume');
       }
+      scheduleWarmPreload(WARM_STARTUP_DELAY_MS);
     },
   });
   powerMonitor.on('suspend', () => {
@@ -937,7 +1012,6 @@ function installChromeHandlers() {
   powerMonitor.on('resume', () => {
     systemSuspended = false;
     wakeCoordinator.onResume();
-    scheduleWarmPreload(WARM_STARTUP_DELAY_MS);
   });
   powerMonitor.on('lock-screen', () => {
     wakeCoordinator.onLockScreen();
@@ -969,6 +1043,10 @@ function disposeViewEntry(entry, win = mainWindow) {
     dashboardView = undefined;
     dashboardContents = undefined;
   }
+  if (accountViews.size() <= 1 && backgroundRefreshTimer) {
+    clearInterval(backgroundRefreshTimer);
+    backgroundRefreshTimer = undefined;
+  }
 }
 
 function evictExcessWarmViews() {
@@ -986,7 +1064,13 @@ function stopBackgroundRefreshLoop() {
 }
 
 function runBackgroundRefreshTick() {
-  if (!mainWindow || mainWindow.isDestroyed() || !accountStore || systemSuspended || !net.isOnline()) return;
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized() || !mainWindow.isVisible() ||
+      !accountStore || systemSuspended || !net.isOnline()) return;
+  if (accountViews.size() <= 1) {
+    clearInterval(backgroundRefreshTimer);
+    backgroundRefreshTimer = undefined;
+    return;
+  }
   const activeId = accountStore.active().id;
   const due = accountViews.nextDueRefresh(activeId);
   if (!due) return;
@@ -999,8 +1083,9 @@ function runBackgroundRefreshTick() {
 }
 
 function startBackgroundRefreshLoop() {
-  if (backgroundRefreshTimer) return;
+  if (backgroundRefreshTimer || accountViews.size() <= 1) return;
   backgroundRefreshTimer = setInterval(runBackgroundRefreshTick, BACKGROUND_REFRESH_TICK_MS);
+  backgroundRefreshTimer.unref?.();
 }
 
 function warmNextAccount() {
@@ -1114,6 +1199,8 @@ function createAccountViewEntry(win, account, { visible = false, initialUrl = nu
   win.contentView.addChildView(view);
   sizeView(view, win, visible ? taskTitleBar : false);
   view.setVisible(visible);
+  contents.setAudioMuted(!visible);
+  if (!visible) startBackgroundRefreshLoop();
 
   // Background lifecycle guards: inactive warm views stay silent and self-clean if signed out, errored, or crashed.
   contents.on('did-navigate', (_event, url, httpResponseCode) => {
@@ -1183,6 +1270,7 @@ function mountDashboardView(win, initialUrl, { reuseWarm = true, forceReload = f
     );
     if (keepWarm) {
       previousEntry.view.setVisible(false);
+      previousEntry.contents.setAudioMuted(true);
       accountViews.markInactive(previousEntry.accountId);
     } else {
       clearTimeout(recovery?.timer);
@@ -1220,6 +1308,7 @@ function mountDashboardView(win, initialUrl, { reuseWarm = true, forceReload = f
     sizeDashboard();
     syncTitleBar();
     sendRecovery();
+    existing.contents.setAudioMuted(false);
     existing.view.setVisible(!recovery);
     if (!recovery) {
       if (win.isFocused()) existing.contents.focus();
@@ -1262,6 +1351,7 @@ function createWindow() {
   const win = new BrowserWindow({
     title: '1904 Desktop', icon: ICON,
     ...bounds,
+    show: false,
     backgroundColor: palette.color,
     titleBarStyle: mac ? 'hiddenInset' : 'hidden',
     ...(mac ? { trafficLightPosition: { x: 14, y: 15 } } : {
@@ -1271,7 +1361,12 @@ function createWindow() {
   });
   mainWindow = win;
   win.on('resize', sizeDashboard);
-  if (saved.maximized === true) win.maximize();
+  const syncFullscreen = () => {
+    if (!win.isDestroyed()) win.webContents.send('1904:chrome-fullscreen', win.isFullScreen());
+  };
+  win.on('enter-full-screen', syncFullscreen);
+  win.on('leave-full-screen', syncFullscreen);
+  revealWhenReady(win, { focus: true, maximize: saved.maximized === true });
   win.on('close', () => saveState(stateFile, { bounds: win.getNormalBounds(), maximized: win.isMaximized() }));
 
   win.on('closed', () => {
@@ -1295,7 +1390,13 @@ function createWindow() {
       recovery = undefined;
     }
   });
-  win.webContents.on('dom-ready', () => { syncTitleBar(); sendRecovery(); sendComputerIndicator(); sendAccountsToChrome(); });
+  win.webContents.on('dom-ready', () => {
+    syncTitleBar();
+    sendRecovery();
+    sendComputerIndicator();
+    sendAccountsToChrome();
+    if (!win.isDestroyed()) win.webContents.send('1904:chrome-fullscreen', win.isFullScreen());
+  });
   void win.loadFile(path.join(__dirname, 'chrome.html'));
 
   const contents = mountDashboardView(win, null);
@@ -1349,7 +1450,6 @@ function broadcastAccounts() {
   for (const entry of accountViews.all()) {
     if (entry.contents && !entry.contents.isDestroyed()) entry.contents.send('1904:accounts-changed', snapshot);
   }
-  installMenu();
 }
 
 function switchAccount(id, { url = AGENTS, load = true } = {}) {
@@ -1536,6 +1636,11 @@ function installAccountHandlers() {
 function installMenu() {
   const mac = process.platform === 'darwin';
   const updates = menuUpdates;
+  const adjustZoom = (delta) => {
+    if (!dashboardContents || dashboardContents.isDestroyed()) return;
+    if (delta === 0) dashboardContents.setZoomLevel(0);
+    else dashboardContents.setZoomLevel(Math.max(-2, Math.min(3, dashboardContents.getZoomLevel() + delta)));
+  };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: 'appMenu' }] : []),
     { label: '1904', submenu: [
@@ -1553,11 +1658,11 @@ function installMenu() {
         else if (contents && is1904(contents.getURL())) contents.reload();
         else { showDashboard(); loadPage(dashboardContents, AGENTS); }
       } },
-      { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => dashboardContents?.setZoomLevel(0) },
-      { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => dashboardContents?.setZoomLevel(Math.min(3, dashboardContents.getZoomLevel() + 0.5)) },
-      { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => dashboardContents?.setZoomLevel(Math.max(-2, dashboardContents.getZoomLevel() - 0.5)) },
+      { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => adjustZoom(0) },
+      { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => adjustZoom(0.5) },
+      { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => adjustZoom(-0.5) },
       { type: 'separator' },
-      { label: 'Find in Page…', click: () => openFindBar() },
+      { label: 'Find in Page…', accelerator: 'CmdOrCtrl+F', registerAccelerator: false, click: () => openFindBar() },
       { role: 'togglefullscreen' },
     ] },
     { role: 'windowMenu' },
@@ -1831,12 +1936,12 @@ function showActivity({ focus = true } = {}) {
     backgroundColor: PALETTE[activeTheme()].color, autoHideMenuBar: true, show: false,
     webPreferences: { ...SAFE_PREFERENCES, preload: path.join(__dirname, 'activity-preload.cjs') },
   });
+  clampWindowToWorkArea(win, { width: 960, height: 840 }, { width: 420, height: 320 });
   activityWindow = win;
   win.on('closed', () => { if (activityWindow === win) activityWindow = undefined; });
   win.webContents.on('dom-ready', () => win.webContents.send('1904:activity-theme', activeTheme()));
   void win.loadFile(ACTIVITY_PAGE);
-  if (focus) win.show();
-  else win.showInactive();
+  revealWhenReady(win, { focus });
   return win;
 }
 
@@ -2020,11 +2125,6 @@ function sendComputerIndicator() {
 
 function computerChanged() {
   sendComputerIndicator();
-  const key = JSON.stringify([computerState(), computerBridge?.away().map(lease => lease.id), computerBridge?.taskAllowances().map(entry => entry.taskId)]);
-  if (key !== computerMenuKey) {
-    computerMenuKey = key;
-    installMenu();
-  }
   activityStateDirty = true;
   activityStateTimer ??= setTimeout(sendActivityState, 50);
   sendDeployState();
@@ -2225,11 +2325,13 @@ function showBrowserConnect() {
     backgroundColor: PALETTE[activeTheme()].color, autoHideMenuBar: true, show: false,
     webPreferences: { ...SAFE_PREFERENCES, preload: path.join(__dirname, 'browser-connect-preload.cjs') },
   });
+  if (typeof clampWindowToWorkArea === 'function') clampWindowToWorkArea(win, { width: 580, height: 760 }, { width: 460, height: 520 });
   browserConnectWindow = win;
   win.on('closed', () => { if (browserConnectWindow === win) browserConnectWindow = undefined; });
   win.webContents.on('dom-ready', () => sendBrowserConnectState());
   void win.loadFile(BROWSER_CONNECT_PAGE);
-  win.show();
+  if (typeof revealWhenReady === 'function') revealWhenReady(win, { focus: true });
+  else win.show();
   return win;
 }
 
@@ -2250,25 +2352,25 @@ async function setupDesktopBrowser() {
   return desktopBrowserBridge.state();
 }
 function installDesktopBrowserHandlers() {
-  ipcMain.handle('1904:browser-state', event => isComputerDashboardSender(event) ? desktopBrowserBridge.state() : null);
+  ipcMain.handle('1904:browser-state', event => isComputerDashboardSender(event) && desktopBrowserBridge ? desktopBrowserBridge.state() : null);
   ipcMain.handle('1904:browser-preference', (event,value) => {
-    if(!isComputerDashboardSender(event)||!['auto','desktop','cloud'].includes(value))return null;
+    if(!isComputerDashboardSender(event)||!desktopBrowserBridge||!['auto','desktop','cloud'].includes(value))return null;
     return desktopBrowserBridge.setPreference(value);
   });
   ipcMain.handle('1904:browser-setup', event => {
-    if(!isComputerDashboardSender(event)||!computerInput.decide({focused:Boolean(mainWindow?.isFocused())&&Boolean(dashboardContents?.isFocused())}).stamp)return null;
+    if(!isComputerDashboardSender(event)||!desktopBrowserBridge||!computerInput.decide({focused:Boolean(mainWindow?.isFocused())&&Boolean(dashboardContents?.isFocused())}).stamp)return null;
     return setupDesktopBrowser();
   });
   ipcMain.handle('1904:browser-execute', (event,input) => {
-    if(!isComputerDashboardSender(event)||!isTaskTitleBarPage(event.senderFrame?.url))return null;
+    if(!isComputerDashboardSender(event)||!desktopBrowserBridge||!isTaskTitleBarPage(event.senderFrame?.url))return null;
     return desktopBrowserBridge.execute(input);
   });
   ipcMain.handle('1904:browser-focus', (event,input) => {
-    if(!isComputerDashboardSender(event)||!isTaskTitleBarPage(event.senderFrame?.url))return null;
+    if(!isComputerDashboardSender(event)||!desktopBrowserBridge||!isTaskTitleBarPage(event.senderFrame?.url))return null;
     return desktopBrowserBridge.focus(input);
   });
   ipcMain.handle('1904:browser-release', (event,input) => {
-    if(isComputerDashboardSender(event))desktopBrowserBridge.release(input||{});
+    if(isComputerDashboardSender(event)&&desktopBrowserBridge)desktopBrowserBridge.release(input||{});
   });
   ipcMain.handle('1904:browser-connect-state', event => isBrowserConnectSender(event) ? browserConnectView() : null);
   ipcMain.handle('1904:browser-connect-copy-code', async event => {
@@ -2344,20 +2446,14 @@ function showDeploys(appId) {
     backgroundColor: PALETTE[activeTheme()].color, autoHideMenuBar: true, show: false,
     webPreferences: { ...SAFE_PREFERENCES, preload: path.join(__dirname, 'deploy-preload.cjs') },
   });
-  try {
-    const area = screen.getDisplayMatching(mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : win.getBounds()).workArea;
-    if (area.width < 1188 || area.height < 888) {
-      win.setSize(Math.min(1140, Math.max(680, area.width - 48)), Math.min(840, Math.max(480, area.height - 48)));
-      win.center();
-    }
-  } catch { /* default size applies */ }
+  clampWindowToWorkArea(win, { width: 1140, height: 840 }, { width: 680, height: 480 });
   deployWindow = win;
   win.on('closed', () => { if (deployWindow === win) deployWindow = undefined; });
   win.on('focus', () => { deployFocusedAt = Date.now(); });
   win.on('blur', () => { deployFocusedAt = 0; });
   win.webContents.on('dom-ready', () => win.webContents.send('1904:deploy-theme', activeTheme()));
   void win.loadFile(DEPLOY_PAGE);
-  win.show();
+  revealWhenReady(win, { focus: true });
   return win;
 }
 
@@ -2652,8 +2748,12 @@ function askDeployPassword({ request, host }) {
     // Nobody at the computer: the deploy is given up rather than left holding the ones behind it.
     const timer = setTimeout(() => { if (secretPending?.nonce === nonce) settleSecret(undefined); }, 10 * 60_000);
     secretPending = { nonce, resolve: value => { clearTimeout(timer); resolve(value); } };
+    const parent = deployWindow && !deployWindow.isDestroyed()
+      ? deployWindow
+      : mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
     const win = new BrowserWindow({
-      title: 'Deploy From This Computer', icon: ICON, width: 460, height: 260, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      title: 'Deploy From This Computer', icon: ICON, width: 460, height: 280, minWidth: 400, minHeight: 260,
+      parent, resizable: true, minimizable: false, maximizable: false, fullscreenable: false,
       backgroundColor: PALETTE[activeTheme()].color, autoHideMenuBar: true, show: false,
       webPreferences: { ...SAFE_PREFERENCES, preload: path.join(__dirname, 'secret-preload.cjs') },
     });
@@ -2665,7 +2765,7 @@ function askDeployPassword({ request, host }) {
       detail: `For ${computerPolicy.visibleLine(`${host.user}@${host.name}`)}. It is used for this deploy only and is not saved.`,
     }));
     void win.loadFile(SECRET_PAGE);
-    win.show();
+    revealWhenReady(win, { focus: true });
     if (Notification.isSupported() && !win.isFocused()) computerNotice('A deploy needs your password', `Open 1904 Desktop to deploy ${computerPolicy.shortLine(request.app.name, 60)}.`);
   });
 }
@@ -2953,7 +3053,9 @@ if (!app.requestSingleInstanceLock()) {
     installNavigationRules(contents);
     installContextMenu(contents, {
       Menu, clipboard, openBrowser,
-      windowFor: (target) => (target === dashboardContents ? mainWindow : BrowserWindow.fromWebContents(target)),
+      windowFor: (target) => (target === dashboardContents || target === findView?.webContents || accountViews.findByContents(target)
+        ? mainWindow
+        : BrowserWindow.fromWebContents(target)),
     });
   });
   app.on('open-url', (event, url) => { event.preventDefault(); handleLink(readLink(url, ORIGIN)); });
@@ -2972,12 +3074,6 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     accountStore = createAccountStore({ file: path.join(app.getPath('userData'), ACCOUNTS_FILE) });
     installPermissionRules(activePartition());
-    menuUpdates = startUpdater(() => mainWindow, () => {
-      updateReady = true;
-      installMenu();
-    });
-    startComputer();
-    startDesktopBrowser();
     installMenu();
     installChromeHandlers();
     installAccountHandlers();
@@ -2993,5 +3089,15 @@ if (!app.requestSingleInstanceLock()) {
     desktopReady = true;
     showDashboard();
     startSmokeReport({ file: process.env.DESKTOP_SMOKE_REPORT, origin: ORIGIN, chrome: () => mainWindow?.webContents, dashboard: () => dashboardContents });
+    // Defer updater & background bridges until after mainWindow has started loading so cold-start paint stays snappy.
+    setImmediate(() => {
+      menuUpdates = startUpdater(() => mainWindow, () => {
+        updateReady = true;
+        installMenu();
+      });
+      if (menuUpdates) installMenu();
+      startComputer();
+      startDesktopBrowser();
+    });
   });
 }

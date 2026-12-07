@@ -41,23 +41,36 @@ window.addEventListener('DOMContentLoaded', () => {
   const prev = document.getElementById('find-prev');
   const next = document.getElementById('find-next');
   const close = document.getElementById('find-close');
-  input.addEventListener('input', () => {
+  let queryTimer;
+  const sendQueryNow = () => {
+    clearTimeout(queryTimer);
+    queryTimer = undefined;
     ipcRenderer.send('1904:find-query', input.value);
+  };
+  input.addEventListener('input', () => {
+    clearTimeout(queryTimer);
+    if (!input.value) {
+      sendQueryNow();
+      return;
+    }
+    queryTimer = setTimeout(sendQueryNow, 80);
   });
-  prev.addEventListener('click', () => ipcRenderer.send('1904:find-step', 'previous'));
-  next.addEventListener('click', () => ipcRenderer.send('1904:find-step', 'next'));
-  close.addEventListener('click', () => ipcRenderer.send('1904:find-close'));
+  prev.addEventListener('click', () => { if (queryTimer) sendQueryNow(); ipcRenderer.send('1904:find-step', 'previous'); });
+  next.addEventListener('click', () => { if (queryTimer) sendQueryNow(); ipcRenderer.send('1904:find-step', 'next'); });
+  close.addEventListener('click', () => { clearTimeout(queryTimer); ipcRenderer.send('1904:find-close'); });
   window.addEventListener('keydown', event => {
     if (event.isComposing || event.altKey) return;
     const mac = process.platform === 'darwin';
     const mod = mac ? (event.metaKey && !event.ctrlKey) : (event.ctrlKey && !event.metaKey);
     if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
+      clearTimeout(queryTimer);
       ipcRenderer.send('1904:find-close');
       return;
     }
     if ((event.key === 'Enter' || event.key === 'F3') && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
+      if (queryTimer) sendQueryNow();
       ipcRenderer.send('1904:find-step', event.shiftKey ? 'previous' : 'next');
       return;
     }

@@ -257,19 +257,23 @@ function createVault(safeStorage) {
  * Without that key store nothing is kept at all.
  */
 function createDeploySecrets({ file, vault }) {
+  let cache;
   function read() {
+    if (cache) return cache;
     try {
       const value = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+      cache = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     } catch (error) {
       if (error.code !== 'ENOENT') console.warn('1904 Desktop could not read its deploy sign-ins.');
-      return {};
+      cache = {};
     }
+    return cache;
   }
   function write(value) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file + '.tmp', JSON.stringify(value), { mode: 0o600 });
     fs.renameSync(file + '.tmp', file);
+    cache = value;
   }
   const entry = (appId, pairedId) => {
     const value = appKey(appId) ? read()[appId] : undefined;

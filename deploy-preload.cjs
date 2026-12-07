@@ -437,12 +437,18 @@ function setupSteps(recipe, changed) {
   return steps;
 }
 
+let stepsKey = '';
+let lastDeployStateKey = '';
+
 function renderSteps() {
   const recipe = recipeFor(selected);
   const marks = { ok: '✓', problem: '!', todo: '○' };
   const said = { ok: 'Done', problem: 'Needs attention', todo: 'To do' };
   const steps = setupSteps(recipe, Boolean(recipe) && edited());
   const currentIndex = steps.findIndex(step => step.state !== 'ok');
+  const nextKey = JSON.stringify([Boolean(selected), currentIndex, steps]);
+  if (nextKey === stepsKey) return;
+  stepsKey = nextKey;
   $('steps').hidden = !selected;
   $('steps').replaceChildren(...steps.map((step, index) => {
     const item = node('li');
@@ -911,11 +917,22 @@ window.addEventListener('DOMContentLoaded', () => {
       say('Removed from this computer.', 'ok');
     } else if (!answer.cancelled) say(answer.error || 'Could not remove.', 'error');
   });
+  window.addEventListener('keydown', event => {
+    if (event.isComposing || event.altKey || event.shiftKey) return;
+    const mod = process.platform === 'darwin' ? (event.metaKey && !event.ctrlKey) : (event.ctrlKey && !event.metaKey);
+    if (mod && String(event.key || '').toLowerCase() === 's') {
+      event.preventDefault();
+      if (!$('save').disabled) $('save').click();
+    }
+  });
   void load();
 });
 
 ipcRenderer.on('1904:deploy-state', (_event, next) => {
   if (!next || busy) return;
+  const key = JSON.stringify(next);
+  if (key === lastDeployStateKey) return;
+  lastDeployStateKey = key;
   state = next;
   render();
 });

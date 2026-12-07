@@ -1,6 +1,7 @@
 // Source selection stays in the main process. The page never receives a source list or an automatic grant.
-function installScreenCapture(profile, { getContents, getWindow, desktopCapturer, Menu, is1904, onError }) {
+function installScreenCapture(profile, { getContents, getWindow, desktopCapturer, Menu, is1904, onError, platform = process.platform }) {
   let picking = false;
+  const escapeLabel = text => (platform === 'darwin' ? String(text) : String(text).replaceAll('&', '&&'));
   const allowed = (contents, origin, isMainFrame) => Boolean(
     contents && contents === getContents() && !contents.isDestroyed() &&
     isMainFrame && is1904(contents.getURL()) && is1904(origin),
@@ -31,7 +32,7 @@ function installScreenCapture(profile, { getContents, getWindow, desktopCapturer
       const group = (label, prefix) => ({
         label,
         submenu: sources.filter(source => source.id.startsWith(prefix)).map(source => ({
-          label: source.name.replaceAll('&', '&&'), click: () => finish(source),
+          label: escapeLabel(source.name), click: () => finish(source),
         })),
       });
       const groups = [group('Screens', 'screen:'), group('Windows', 'window:')].filter(item => item.submenu.length);

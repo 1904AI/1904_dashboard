@@ -59,7 +59,7 @@ test('findBarBounds positions the bar top-right and clamps to small windows', ()
   });
   assert.deepEqual(findBarBounds([1200, 800], { fullHeight: true, chromeHeight: 44 }), {
     x: 1200 - FIND_BAR_WIDTH - FIND_BAR_MARGIN,
-    y: FIND_BAR_MARGIN,
+    y: 44 + FIND_BAR_MARGIN,
     width: FIND_BAR_WIDTH,
     height: FIND_BAR_HEIGHT,
   });

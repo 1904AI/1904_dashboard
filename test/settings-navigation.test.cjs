@@ -12,10 +12,11 @@ function fixture() {
   const frame = { url: 'https://1904.ai/agents?app=shop' };
   const contents = { mainFrame: frame, getURL: () => frame.url, send: (...args) => sent.push(args) };
   const context = vm.createContext({
-    URL, ORIGIN: 'https://1904.ai', CHROME_HEIGHT: 44,
+    URL, WeakMap, ORIGIN: 'https://1904.ai', CHROME_HEIGHT: 44,
     webUrl: href => { try { return new URL(href); } catch { return null; } },
     mainWindow: { isDestroyed: () => false, getContentSize: () => [1280, 800], webContents: contents },
     dashboardContents: contents, dashboardView: { setBounds: value => bounds.push({ ...value }) },
+    findView: null, findOpen: false, lastViewBounds: new WeakMap(),
     contents, ipcMain: { on: (name, handler) => handlers.set(name, handler) },
     taskTitleBar: false, taskTabKeys: false,
   });

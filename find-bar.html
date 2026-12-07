@@ -15,6 +15,18 @@
       --hover: #ffffff14;
       --focus: #6cb4ff;
     }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        color-scheme: light;
+        --surface: #ffffff;
+        --text: #20262d;
+        --muted: #5c6670;
+        --empty: #b42318;
+        --line: #0000001f;
+        --hover: #0000000c;
+        --focus: #0969da;
+      }
+    }
     :root[data-theme="light"] {
       color-scheme: light;
       --surface: #ffffff;
@@ -26,7 +38,7 @@
       --focus: #0969da;
     }
     * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--surface); color: var(--text); font: 400 13px system-ui, -apple-system, sans-serif; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; color: var(--text); font: 400 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
     .bar {
       display: flex;
       align-items: center;
@@ -38,6 +50,7 @@
       border-radius: 10px;
       background: var(--surface);
     }
+    .bar:focus-within { border-color: var(--focus); }
     #find-input {
       flex: 1 1 auto;
       min-width: 0;
@@ -79,6 +92,7 @@
     button:disabled { opacity: .38; cursor: default; }
     @media (forced-colors: active) {
       .bar { border-color: CanvasText; }
+      .bar:focus-within { border-color: Highlight; }
       .sep { background: CanvasText; }
     }
   </style>

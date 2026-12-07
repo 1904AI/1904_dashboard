@@ -63,7 +63,8 @@ if (process.isMainFrame && window.location.origin === 'https://1904.ai') {
         titleBarWanted = active;
         ipcRenderer.send('1904:task-title-bar', active);
       },
-      showAppMenu: () => ipcRenderer.send('1904:task-title-bar-menu'),
+      showAppMenu: coords => ipcRenderer.send('1904:task-title-bar-menu',
+        coords && Number.isFinite(coords.x) && Number.isFinite(coords.y) ? { x: coords.x, y: coords.y } : undefined),
     },
     // Task tabs: the page says when the tab keys apply, and hears which of four commands was pressed.
     // Nothing else crosses: no key events, no other keys, nothing from Electron.
@@ -178,20 +179,39 @@ if (process.isMainFrame && window.location.origin === 'https://1904.ai') {
   window.addEventListener('DOMContentLoaded', () => {
     let previousTheme;
     let scheduled = false;
+    let observedRoot = null;
+    const attrObserver = new MutationObserver(() => scheduleRead());
+    const mountObserver = new MutationObserver(() => scheduleRead());
+    const bindRoot = () => {
+      const root = document.querySelector('.shipt-product[data-dashboard-theme]');
+      if (root === observedRoot) return root;
+      attrObserver.disconnect();
+      observedRoot = root || null;
+      if (observedRoot) {
+        // Once mounted, observe only the root's theme attribute instead of every DOM mutation in the document.
+        mountObserver.disconnect();
+        attrObserver.observe(observedRoot, { attributes: true, attributeFilter: ['data-dashboard-theme'] });
+      } else if (document.body) {
+        mountObserver.observe(document.body, { subtree: true, childList: true });
+      }
+      return observedRoot;
+    };
     const readTheme = () => {
       scheduled = false;
-      const value = document.querySelector('.shipt-product[data-dashboard-theme]')?.dataset.dashboardTheme;
+      if (observedRoot && !observedRoot.isConnected) observedRoot = null;
+      const root = bindRoot();
+      const value = root?.dataset.dashboardTheme;
       const theme = value === 'dark' || value === 'light' ? value : null;
       if (theme === previousTheme) return;
       previousTheme = theme;
       ipcRenderer.send('1904:dashboard-theme', theme);
     };
-    new MutationObserver(() => {
+    const scheduleRead = () => {
       if (!scheduled) {
         scheduled = true;
         requestAnimationFrame(readTheme);
       }
-    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-dashboard-theme'] });
+    };
     readTheme();
   });
 }

@@ -936,15 +936,19 @@ function createComputerBridge({
 
   function receive(answer) {
     link.touch?.();
-    if (answer.name && answer.name !== link.info()?.name) link.rename(answer.name);
+    let changed = false;
+    if (answer.name && answer.name !== link.info()?.name) {
+      link.rename(answer.name);
+      changed = true;
+    }
     setStatus(answer.enabled ? 'connected' : 'disabled', answer.enabled ? undefined : answer.message);
-    for (const id of answer.awayEnded) endAway(id, { tellServer: false, reason: 'elsewhere' });
-    for (const id of answer.cancelled) cancel(id, 'cancelled');
-    for (const id of answer.deploysCancelled) cancelDeploy(id);
+    for (const id of answer.awayEnded) if (endAway(id, { tellServer: false, reason: 'elsewhere' })) changed = true;
+    for (const id of answer.cancelled) { cancel(id, 'cancelled'); changed = true; }
+    for (const id of answer.deploysCancelled) { cancelDeploy(id); changed = true; }
     let fresh = 0;
     if (answer.enabled) for (const raw of answer.requests) if (accept(raw)) fresh++;
     if (answer.enabled) for (const raw of answer.deploys) if (acceptDeploy(raw)) fresh++;
-    onChange();
+    if (changed || fresh > 0) onChange();
     return fresh;
   }
 
