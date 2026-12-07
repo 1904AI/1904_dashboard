@@ -23,7 +23,7 @@ const windows = process.platform === 'win32' && process.arch === 'x64';
 const mac = process.platform === 'darwin' && ['x64', 'arm64'].includes(process.arch);
 if (!windows && !mac) throw new Error('Use a native Windows x64, Intel Mac, or Apple Silicon Mac runner');
 
-const publish = { provider: 'github', owner: '1904-ai', repo: '1904_dashboard' };
+const publish = { provider: 'github', owner: '1904AI', repo: '1904_dashboard' };
 
 // Electron Builder flips these in each build right before signing it (on a universal Mac build, after
 // merging both architectures); scripts/verify-release.cjs reads them back from the signed app.

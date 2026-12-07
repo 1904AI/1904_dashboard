@@ -8,7 +8,7 @@ The app is more than a browser window when you turn on [Use My Computer](#use-my
 
 ## Install
 
-Check [GitHub Releases](https://github.com/1904-ai/1904_dashboard/releases) for Windows x64, Apple Silicon, and Intel Mac downloads. You can also [build the app from source](#build-from-source).
+Check [GitHub Releases](https://github.com/1904AI/1904_dashboard/releases) for Windows x64, Apple Silicon, and Intel Mac downloads. You can also [build the app from source](#build-from-source).
 
 ## Sign in
 
