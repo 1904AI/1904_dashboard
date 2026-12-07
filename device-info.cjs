@@ -28,11 +28,24 @@ function readHardwareModel(platform = process.platform, run = execFile) {
     }
     if (platform === 'win32') {
       run(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', '(Get-CimInstance Win32_ComputerSystem).Model'],
-        { timeout: 3000 },
-        (error, stdout) => {
-          resolve(error ? '' : cleanText(String(stdout)));
+        'reg.exe',
+        ['query', 'HKLM\\HARDWARE\\DESCRIPTION\\System\\BIOS', '/v', 'SystemProductName'],
+        { timeout: 1500, windowsHide: true },
+        (regError, regStdout) => {
+          const match = !regError && /SystemProductName\s+REG_SZ\s+(.+)/i.exec(String(regStdout || ''));
+          const model = match ? cleanText(match[1]) : '';
+          if (model) {
+            resolve(model);
+            return;
+          }
+          run(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-Command', '(Get-CimInstance Win32_ComputerSystem).Model'],
+            { timeout: 3000, windowsHide: true },
+            (error, stdout) => {
+              resolve(error ? '' : cleanText(String(stdout)));
+            },
+          );
         },
       );
       return;

@@ -32,33 +32,35 @@ function logRecord(entry, max = LOG_OUTPUT_MAX) {
 
 function createActivityLog({ file, max = LOG_MAX }) {
   let lines;
-  function load() {
-    if (lines !== undefined) return;
+  let records;
+  function readFromDisk() {
     try {
-      lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length;
+      const rawLines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+      lines = rawLines.length;
+      return rawLines.flatMap(line => {
+        try { return [JSON.parse(line)]; } catch { return []; }
+      });
     } catch (error) {
       if (error.code !== 'ENOENT') console.warn('1904 Desktop could not read its activity log.');
       lines = 0;
-    }
-  }
-  function read() {
-    try {
-      return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).flatMap(line => {
-        try { return [JSON.parse(line)]; } catch { return []; }
-      });
-    } catch {
       return [];
     }
   }
+  function ensureLoaded() {
+    if (records !== undefined) return;
+    records = readFromDisk().slice(-max);
+  }
   function write(record) {
-    load();
+    ensureLoaded();
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.appendFileSync(file, JSON.stringify(record) + '\n', { mode: 0o600 });
       lines++;
+      records.push(record);
+      if (records.length > max) records.splice(0, records.length - max);
       // Rewritten now and then rather than on every line.
       if (lines > max + Math.ceil(max / 5)) {
-        const kept = read().slice(-max);
+        const kept = records.slice(-max);
         fs.writeFileSync(file + '.tmp', kept.map(line => JSON.stringify(line) + '\n').join(''), { mode: 0o600 });
         fs.renameSync(file + '.tmp', file);
         lines = kept.length;
@@ -78,7 +80,11 @@ function createActivityLog({ file, max = LOG_MAX }) {
     },
     /** The newest `limit` records, newest first. */
     list(limit = max) {
-      return read().slice(-max).reverse().slice(0, limit);
+      ensureLoaded();
+      const count = Math.max(0, Math.min(limit, records.length));
+      const out = new Array(count);
+      for (let i = 0; i < count; i++) out[i] = records[records.length - 1 - i];
+      return out;
     },
   };
 }

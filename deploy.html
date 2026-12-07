@@ -9,12 +9,18 @@
       --hover: #ffffff14; --edge: #ffffff38; --code: #0b0d0f; --run: #5cc489; --run-bg: #5cc48918; --run-edge: #5cc48955;
       --wait: #d9a441; --wait-bg: #d9a44118; --wait-edge: #d9a44155; --bad: #e5706b; --bad-bg: #e5706b1a; --bad-edge: #e5706b5c;
       --focus: #7ab7ff; --info-bg: #7ab7ff16; --info-edge: #7ab7ff52; }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) { color-scheme: light; --canvas: #f6f8fa; --panel: #ffffff; --raised: #f0f3f6; --field: #ffffff; --text: #20262d; --muted: #59636e; --line: #00000016;
+        --hover: #0000000c; --edge: #00000030; --code: #eef1f4; --run: #1f7a46; --run-bg: #1f7a4612; --run-edge: #1f7a464a;
+        --wait: #8a5d00; --wait-bg: #f5c34d24; --wait-edge: #8a5d004a; --bad: #b42318; --bad-bg: #b423180f; --bad-edge: #b423184a;
+        --focus: #0b62d6; --info-bg: #0b62d610; --info-edge: #0b62d645; }
+    }
     :root[data-theme="light"] { color-scheme: light; --canvas: #f6f8fa; --panel: #ffffff; --raised: #f0f3f6; --field: #ffffff; --text: #20262d; --muted: #59636e; --line: #00000016;
       --hover: #0000000c; --edge: #00000030; --code: #eef1f4; --run: #1f7a46; --run-bg: #1f7a4612; --run-edge: #1f7a464a;
       --wait: #8a5d00; --wait-bg: #f5c34d24; --wait-edge: #8a5d004a; --bad: #b42318; --bad-bg: #b423180f; --bad-edge: #b423184a;
       --focus: #0b62d6; --info-bg: #0b62d610; --info-edge: #0b62d645; }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--canvas); color: var(--text); font: 400 13px/1.45 system-ui, sans-serif; }
+    body { margin: 0; background: var(--canvas); color: var(--text); font: 400 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
     header { position: sticky; top: 0; z-index: 2; padding: 14px 28px 12px; background: var(--canvas); border-bottom: 1px solid var(--line); }
     .header-inner { max-width: 1200px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
     h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }

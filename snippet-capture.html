@@ -12,6 +12,13 @@
     --text: #f4f5f6; --muted: #c1c8cf; --accent: #a9c7e8; --ink: #0e1b2a;
     --gap: 8px; --padding: 16px; --radius: 8px; --target: 44px;
   }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      color-scheme: light;
+      --canvas: #f6f8fa; --surface: #fff; --hover: #edf3f8; --border: #dce4ec;
+      --text: #17212c; --muted: #56636f; --accent: #456086; --ink: #fff;
+    }
+  }
   :root[data-theme="light"] {
     color-scheme: light;
     --canvas: #f6f8fa; --surface: #fff; --hover: #edf3f8; --border: #dce4ec;
@@ -52,6 +59,10 @@
   #dimensions {
     position: absolute; top: 4px; left: 4px; padding: 2px 6px; border-radius: 4px;
     background: #0e1b2a; color: #fff; white-space: nowrap; font: 12px/1.5 monospace;
+  }
+  @media (forced-colors: active) {
+    header, footer, button, select { border: 1px solid CanvasText; }
+    #selection { border-color: Highlight; outline-color: CanvasText; }
   }
 </style>
 </head>
@@ -222,14 +233,28 @@
     rect = undefined;
     updateControls();
   };
-  surface.onpointermove = event => { if (event.pointerId === pointer) dragTo(event); };
+  let dragFrame = 0, dragEvent;
+  surface.onpointermove = event => {
+    if (event.pointerId !== pointer) return;
+    dragEvent = event;
+    if (dragFrame) return;
+    dragFrame = requestAnimationFrame(() => {
+      dragFrame = 0;
+      if (pointer !== undefined && dragEvent) dragTo(dragEvent);
+      dragEvent = undefined;
+    });
+  };
   surface.onpointerup = event => {
     if (event.pointerId !== pointer) return;
+    if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; }
+    dragEvent = undefined;
     dragTo(event);
     pointer = undefined;
     status.textContent = rect ? dimensions.textContent + ' selected.' : 'Select an area to attach.';
   };
   surface.onpointercancel = () => {
+    if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; }
+    dragEvent = undefined;
     pointer = rect = undefined;
     status.textContent = 'Select an area to attach.';
     updateControls();

@@ -97,6 +97,15 @@ ipcRenderer.on('1904:chrome-theme', (_event, theme) => {
 
 ipcRenderer.on('1904:chrome-task-title-bar', (_event, active) => {
   document.documentElement.toggleAttribute('data-task-title-bar', active);
+  const header = document.querySelector('header');
+  if (header) {
+    header.inert = Boolean(active);
+    header.setAttribute('aria-hidden', active ? 'true' : 'false');
+  }
+});
+
+ipcRenderer.on('1904:chrome-fullscreen', (_event, active) => {
+  document.documentElement.toggleAttribute('data-fullscreen', Boolean(active));
 });
 
 ipcRenderer.on('1904:chrome-recovery', (_event, state) => {

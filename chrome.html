@@ -6,15 +6,19 @@
   <title>1904 Desktop</title>
   <style>
     :root { color-scheme: dark; --canvas: #121416; --text: #e2e7ec; --line: #ffffff18; --hover: #ffffff14; --edge: #ffffff38; }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) { color-scheme: light; --canvas: #f6f8fa; --text: #20262d; --line: #00000016; --hover: #0000000c; --edge: #00000030; }
+    }
     :root[data-theme="light"] { color-scheme: light; --canvas: #f6f8fa; --text: #20262d; --line: #00000016; --hover: #0000000c; --edge: #00000030; }
-    body { margin: 0; background: var(--canvas); color: var(--text); font: 500 12px system-ui, sans-serif; overflow: hidden; }
-    header { box-sizing: border-box; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 150px 0 12px;
+    body { margin: 0; background: var(--canvas); color: var(--text); font: 500 12px system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+    header { box-sizing: border-box; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 max(150px, calc(100vw - env(titlebar-area-width, calc(100vw - 150px)))) 0 12px;
       border-bottom: 1px solid var(--line); -webkit-app-region: drag; user-select: none; }
     :root[data-platform="darwin"] header { padding: 0 12px 0 82px; }
-    :root[data-task-title-bar] header { display: none; }
+    :root[data-platform="darwin"][data-fullscreen] header { padding-left: 12px; }
+    :root[data-task-title-bar] header { pointer-events: none; }
     header img { width: 16px; height: 16px; border-radius: 4px; }
-    button { -webkit-app-region: no-drag; display: grid; place-items: center; width: 28px; height: 24px;
-      padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; cursor: pointer; }
+    button { -webkit-app-region: no-drag; display: grid; place-items: center; width: 32px; height: 30px;
+      padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
     button:hover, button:focus-visible { background: var(--hover); }
     button:focus-visible { outline: 1px solid currentColor; outline-offset: 1px; }
     main { box-sizing: border-box; height: calc(100vh - 44px); display: grid; place-items: center; padding: 24px;
@@ -32,8 +36,8 @@
     @keyframes signal { 50% { opacity: .25; } }
     #computer-activity[hidden] { display: none; }
     #computer-activity .signal { background: #4fb477; animation: signal 1.6s ease-in-out infinite; }
-    #account-switcher { width: auto; height: 26px; display: inline-flex; align-items: center; gap: 6px;
-      padding: 0 8px 0 4px; border: 1px solid var(--line); border-radius: 999px; font: 500 12px system-ui, sans-serif; max-width: 220px; }
+    #account-switcher { width: auto; height: 28px; display: inline-flex; align-items: center; gap: 6px;
+      padding: 0 9px 0 5px; border: 1px solid var(--line); border-radius: 999px; font: 500 12px system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 220px; }
     #account-switcher[hidden] { display: none; }
     #account-switcher .acct-avatar { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
       font-size: 9px; font-weight: 700; letter-spacing: .02em; background: #2c4a6e; color: #e2e7ec; flex: none; }

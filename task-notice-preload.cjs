@@ -28,7 +28,8 @@ function startProgress(remainingMs, paused) {
   const fraction = totalDurationMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalDurationMs)) : 0;
   bar.style.transition = 'none';
   bar.style.transform = `scaleX(${fraction})`;
-  if (paused || remainingMs <= 0) return;
+  const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (paused || remainingMs <= 0 || reducedMotion) return;
   void bar.offsetWidth;
   bar.style.transition = `transform ${Math.round(remainingMs)}ms linear`;
   bar.style.transform = 'scaleX(0)';
@@ -114,5 +115,4 @@ window.addEventListener('DOMContentLoaded', () => {
     hovered = false;
     if (currentNonce) ipcRenderer.send('1904:task-notice-hover', { nonce: currentNonce, hovered: false });
   });
-  ipcRenderer.send('1904:task-notice-ready');
 });

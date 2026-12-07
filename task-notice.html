@@ -21,6 +21,24 @@
       --focus: #7aa7ff;
       --shadow: 0 12px 28px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.28);
     }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        color-scheme: light;
+        --surface: #ffffff;
+        --surface-subtle: #f6f8fa;
+        --text: #20262d;
+        --muted: #59636e;
+        --border: #00000018;
+        --hover: #0000000c;
+        --edge: #00000028;
+        --primary: #20262d;
+        --on-primary: #ffffff;
+        --attention: #b57600;
+        --ready: #1f7a46;
+        --focus: #2f6fe0;
+        --shadow: 0 12px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+      }
+    }
     :root[data-theme="light"] {
       color-scheme: light;
       --surface: #ffffff;

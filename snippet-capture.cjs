@@ -1,10 +1,18 @@
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { fileURLToPath } = require('node:url');
 
 const PAGE = path.join(__dirname, 'snippet-capture.html');
-const PAGE_URL = pathToFileURL(PAGE).href;
 const MAX_BYTES = 4 * 1024 * 1024;
 const THUMBNAIL_SIZE = { width: 2048, height: 2048 };
+
+function isSnippetPage(url) {
+  try {
+    const file = fileURLToPath(url);
+    return process.platform === 'win32' ? file.toLowerCase() === PAGE.toLowerCase() : file === PAGE;
+  } catch {
+    return false;
+  }
+}
 
 // Crop the immutable snapshot in the main process. The hosted page never receives source IDs or frames.
 function encodeSelection(image, rect) {
@@ -56,6 +64,7 @@ function installSnippetCapture({ ipcMain, BrowserWindow, desktopCapturer, native
         session.displaySources = [];
         session.windows = [];
         session.image = undefined;
+        session.png = undefined;
         if (session.window && !session.window.isDestroyed()) session.window.destroy();
         resolve(answer);
       };
@@ -92,7 +101,7 @@ function installSnippetCapture({ ipcMain, BrowserWindow, desktopCapturer, native
         const window = new BrowserWindow({
           ...display.bounds, show: false, frame: false, skipTaskbar: true, resizable: false,
           movable: false, fullscreenable: false, alwaysOnTop: true, title: 'Take a snippet',
-          backgroundColor: '#121416',
+          backgroundColor: theme() === 'light' ? '#f6f8fa' : '#121416',
           webPreferences: {
             sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
             devTools: false, preload: path.join(__dirname, 'snippet-preload.cjs'),
@@ -115,13 +124,19 @@ function installSnippetCapture({ ipcMain, BrowserWindow, desktopCapturer, native
 
   function setImage(session, thumbnail) {
     // Normalize representations so the preview and crop use the same pixel grid on HiDPI displays.
-    session.image = nativeImage.createFromBuffer(thumbnail.toPNG({ scaleFactor: 1 }));
+    // Keep the encoded PNG bytes so snapshot() avoids a second synchronous PNG encode.
+    const png = thumbnail.toPNG({ scaleFactor: 1 });
+    session.png = png;
+    session.image = nativeImage.createFromBuffer(png);
     session.revision += 1;
   }
 
   function snapshot(session) {
+    const image = Buffer.isBuffer(session.png)
+      ? `data:image/png;base64,${session.png.toString('base64')}`
+      : session.image.toDataURL();
     return {
-      image: session.image.toDataURL(), ...session.image.getSize(), revision: session.revision,
+      image, ...session.image.getSize(), revision: session.revision,
       theme: theme(), displayIndex: session.displayIndex,
       displays: session.displaySources.map(item => item.title),
     };
@@ -135,7 +150,7 @@ function installSnippetCapture({ ipcMain, BrowserWindow, desktopCapturer, native
   ipcMain.handle('1904:snippet-overlay', async (event, action, input) => {
     const session = active;
     if (!session?.window || session.window.isDestroyed() || event.sender !== session.window.webContents ||
-        event.senderFrame !== event.sender.mainFrame || event.senderFrame?.url !== PAGE_URL || !session.current()) return null;
+        event.senderFrame !== event.sender.mainFrame || !isSnippetPage(event.senderFrame?.url) || !session.current()) return null;
     if (action === 'initial') return snapshot(session);
     if (action === 'cancel') return session.finish(null);
     if (action === 'attach') {

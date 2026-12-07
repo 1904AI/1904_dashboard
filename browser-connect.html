@@ -7,6 +7,10 @@
   <style>
     :root { color-scheme: dark; --canvas: #121416; --panel: #181b1e; --text: #e2e7ec; --muted: #9aa5b0; --line: #ffffff18;
       --hover: #ffffff14; --edge: #ffffff38; --code: #0b0d0f; --ok: #5cc489; --ok-bg: #5cc4891a; --primary: #e2e7ec; --on-primary: #121416; --focus: #7ab7ff; }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) { color-scheme: light; --canvas: #f6f8fa; --panel: #ffffff; --text: #20262d; --muted: #59636e; --line: #00000016;
+        --hover: #0000000c; --edge: #00000030; --code: #eef1f4; --ok: #1f7a46; --ok-bg: #1f7a4614; --primary: #20262d; --on-primary: #ffffff; --focus: #0b62d6; }
+    }
     :root[data-theme="light"] { color-scheme: light; --canvas: #f6f8fa; --panel: #ffffff; --text: #20262d; --muted: #59636e; --line: #00000016;
       --hover: #0000000c; --edge: #00000030; --code: #eef1f4; --ok: #1f7a46; --ok-bg: #1f7a4614; --primary: #20262d; --on-primary: #ffffff; --focus: #0b62d6; }
     * { box-sizing: border-box; }

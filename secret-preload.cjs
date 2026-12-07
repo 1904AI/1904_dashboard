@@ -6,6 +6,10 @@ const { ipcRenderer } = require('electron');
 
 let nonce;
 
+ipcRenderer.on('1904:secret-theme', (_event, theme) => {
+  document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+});
+
 ipcRenderer.on('1904:secret-view', (_event, view) => {
   nonce = view?.nonce;
   document.documentElement.dataset.theme = view?.theme === 'light' ? 'light' : 'dark';

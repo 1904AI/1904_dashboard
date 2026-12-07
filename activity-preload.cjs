@@ -66,9 +66,9 @@ function accessLine(run) {
   return run.network ? 'Sandbox, with internet' : 'Sandbox';
 }
 
-function appendOutput(card, stream, text) {
+function appendOutput(card, stream, text, { scroll = true } = {}) {
   const pre = card.output;
-  const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  const atEnd = scroll && (pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4);
   const last = pre.lastElementChild;
   if (last && last.dataset.stream === stream) last.textContent += text;
   else {
@@ -268,7 +268,14 @@ const historyOutput = new Map();
 // Earlier commands from this computer's own log. Rebuilt only when the list changed.
 function renderHistory(history) {
   if (!history) return;
-  for (const run of history) if (run.output) historyOutput.set(run.id, run.output);
+  const currentIds = new Set();
+  for (const run of history) {
+    currentIds.add(run.id);
+    if (run.output) historyOutput.set(run.id, run.output);
+  }
+  for (const id of historyOutput.keys()) {
+    if (!currentIds.has(id)) historyOutput.delete(id);
+  }
   const key = JSON.stringify(history.map(run => [run.id, run.status]));
   if (key === historyShown) return;
   historyShown = key;
@@ -282,8 +289,13 @@ function renderHistory(history) {
     const output = historyOutput.get(run.id);
     if (output?.length) {
       const more = node('details');
+      let hydrated = false;
       more.append(node('summary', '', 'Output'), card.output);
-      for (const segment of output) appendOutput(card, segment.stream, segment.text);
+      more.addEventListener('toggle', () => {
+        if (hydrated || !more.open) return;
+        hydrated = true;
+        for (const segment of output) appendOutput(card, segment.stream, segment.text, { scroll: false });
+      });
       card.element.insertBefore(more, card.result);
     }
     return card.element;
@@ -309,9 +321,19 @@ function render(state) {
 
 function applyOutput(batch) {
   if (batch.seq <= snapshotSeq) return;
+  // Measure scroll-at-end once per card before mutating DOM to avoid layout thrashing across alternating stdout/stderr chunks.
+  const stickToEnd = new Map();
   for (const chunk of batch.chunks) {
     const card = cards.get(chunk.id);
-    if (card) appendOutput(card, chunk.stream, chunk.text);
+    if (!card) continue;
+    if (!stickToEnd.has(card)) {
+      const pre = card.output;
+      stickToEnd.set(card, pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4);
+    }
+    appendOutput(card, chunk.stream, chunk.text, { scroll: false });
+  }
+  for (const [card, atEnd] of stickToEnd) {
+    if (atEnd) card.output.scrollTop = card.output.scrollHeight;
   }
 }
 

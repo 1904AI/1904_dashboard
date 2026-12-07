@@ -62,14 +62,16 @@ function findBarKeyCommand(input, platform) {
 
 /**
  * Floating top-right bounds for the Find bar inside the main window's contentView.
+ * Always clears the 44px title-bar band so it never collides with Windows' titleBarOverlay
+ * buttons or the dashboard's task title bar.
  */
-function findBarBounds(contentSize, { fullHeight = false, chromeHeight = 44, margin = FIND_BAR_MARGIN, width = FIND_BAR_WIDTH, height = FIND_BAR_HEIGHT } = {}) {
+function findBarBounds(contentSize, { chromeHeight = 44, margin = FIND_BAR_MARGIN, width = FIND_BAR_WIDTH, height = FIND_BAR_HEIGHT } = {}) {
   const contentWidth = Math.max(0, Number(contentSize?.[0]) || 0);
   const contentHeight = Math.max(0, Number(contentSize?.[1]) || 0);
   const clampedWidth = Math.min(width, Math.max(FIND_BAR_MIN_WIDTH, contentWidth - margin * 2));
   const finalWidth = Math.min(clampedWidth, contentWidth);
   const x = Math.max(0, contentWidth - finalWidth - margin);
-  const topOffset = fullHeight ? 0 : chromeHeight;
+  const topOffset = Math.max(0, Number(chromeHeight) || 0);
   const y = Math.min(Math.max(0, contentHeight - height), topOffset + margin);
   return { x: Math.round(x), y: Math.round(y), width: Math.round(finalWidth), height: Math.round(height) };
 }

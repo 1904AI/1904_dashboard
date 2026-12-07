@@ -96,3 +96,22 @@ test('no available sources never grants an undefined source', async () => {
   assert.deepEqual(f.replies, [null]);
   assert.equal(f.template, undefined);
 });
+
+test('macOS screen capture menu does not double-escape ampersands', async () => {
+  let handler, template;
+  const frame = { url: 'https://1904.ai/agents' };
+  const contents = { mainFrame: frame, getURL: () => frame.url, isDestroyed: () => false };
+  installScreenCapture({
+    setDisplayMediaRequestHandler(fn) { handler = fn; },
+  }, {
+    getContents: () => contents, getWindow: () => ({ isDestroyed: () => false }),
+    desktopCapturer: { async getSources() { return [{ id: 'window:1:0', name: 'Q&A — Slack' }]; } },
+    Menu: { buildFromTemplate(items) { template = items; return { popup() {} }; } },
+    is1904: value => new URL(value).origin === 'https://1904.ai',
+    onError() {},
+    platform: 'darwin',
+  });
+  handler({ frame, securityOrigin: 'https://1904.ai', videoRequested: true, audioRequested: false, userGesture: true }, () => {});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(template.find(item => item.label === 'Windows').submenu[0].label, 'Q&A — Slack');
+});
