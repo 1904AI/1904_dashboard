@@ -87,14 +87,35 @@ function defaultAccount(now) {
   };
 }
 
+function parseJson(text) {
+  const value = JSON.parse(text);
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
+}
+
+function unreadable(error) {
+  if (error.code !== 'ENOENT') console.warn('1904 Desktop could not read accounts list.');
+  return undefined;
+}
+
 function readJson(file) {
   if (!file) return undefined;
   try {
-    const value = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
+    return parseJson(fs.readFileSync(file, 'utf8'));
   } catch (error) {
-    if (error.code !== 'ENOENT') console.warn('1904 Desktop could not read accounts list.');
-    return undefined;
+    return unreadable(error);
+  }
+}
+
+/**
+ * The saved accounts list read without blocking, for createAccountStore's `stored`: main.cjs starts it before the
+ * app is ready. Null (never undefined) when there is none, so the store does not read the file again.
+ */
+async function readAccountsFile(file) {
+  if (!file) return null;
+  try {
+    return parseJson(await fs.promises.readFile(file, 'utf8')) ?? null;
+  } catch (error) {
+    return unreadable(error) ?? null;
   }
 }
 
@@ -153,8 +174,9 @@ function toPublic(account, activeId) {
   };
 }
 
-function createAccountStore({ file, now = Date.now, randomId = () => `acct_${randomBytes(8).toString('hex')}` } = {}) {
-  let state = normalizeStored(readJson(file), now);
+// `stored`: the list already read by readAccountsFile (null for none); without it the file is read here.
+function createAccountStore({ file, stored, now = Date.now, randomId = () => `acct_${randomBytes(8).toString('hex')}` } = {}) {
+  let state = normalizeStored(stored === undefined ? readJson(file) : stored, now);
 
   function save() {
     writeJson(file, { version: 1, activeId: state.activeId, accounts: state.accounts });
@@ -425,4 +447,5 @@ module.exports = {
   accountInitials,
   isEmptyPending,
   createAccountStore,
+  readAccountsFile,
 };

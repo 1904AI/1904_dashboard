@@ -2,10 +2,13 @@
 // Keeps signed-in account WebContentsViews alive (LRU-capped) so switching accounts is instant,
 // and staggers quiet ~60-second refresh pulses to inactive warm views so their UI stays current.
 // No Electron imports here: main.cjs owns WebContentsView creation, visibility, and disposal.
+// With `waitForInteractive`, no background account is warmed until main.cjs calls markInteractive(), once the
+// active dashboard has loaded and gone idle: a second renderer never competes with the first paint or composer.
 
 const MAX_WARM_VIEWS = 4;
 const BACKGROUND_REFRESH_INTERVAL_MS = 60_000;
 const BACKGROUND_REFRESH_TICK_MS = 10_000;
+// After the active dashboard is interactive (or after it loads, without waitForInteractive).
 const WARM_STARTUP_DELAY_MS = 4_000;
 const WARM_STAGGER_MS = 2_500;
 
@@ -21,11 +24,13 @@ function emptyChromeState() {
 function createAccountViewPool({
   maxWarmViews = MAX_WARM_VIEWS,
   refreshIntervalMs = BACKGROUND_REFRESH_INTERVAL_MS,
+  waitForInteractive = false,
   now = Date.now,
 } = {}) {
   const cap = Math.max(1, Number.isFinite(maxWarmViews) ? Math.floor(maxWarmViews) : MAX_WARM_VIEWS);
   const interval = Math.max(5_000, Number.isFinite(refreshIntervalMs) ? Math.floor(refreshIntervalMs) : BACKGROUND_REFRESH_INTERVAL_MS);
   const entries = new Map();
+  let interactive = !waitForInteractive;
 
   return {
     maxWarmViews: cap,
@@ -33,6 +38,15 @@ function createAccountViewPool({
 
     size() {
       return entries.size;
+    },
+
+    /** The active dashboard is interactive: background accounts may be warmed from now on. */
+    markInteractive() {
+      interactive = true;
+    },
+
+    isInteractive() {
+      return interactive;
     },
 
     has(accountId) {
@@ -152,7 +166,7 @@ function createAccountViewPool({
 
     /** Picks the next signed-in inactive account to pre-warm while capacity remains. */
     nextAccountToWarm({ accounts, activeId }) {
-      if (entries.size >= cap || !Array.isArray(accounts)) return null;
+      if (!interactive || entries.size >= cap || !Array.isArray(accounts)) return null;
       const candidates = accounts
         .filter(account => account && account.id !== activeId && account.signedIn === true && !entries.has(account.id))
         .sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0));

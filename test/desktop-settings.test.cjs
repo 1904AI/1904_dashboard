@@ -31,6 +31,8 @@ function fixture({ paused = false, connected = true, updates = true, updateReady
     resumePrompt,
     app: { getVersion: () => '0.5.0' },
     menuUpdates: updates ? { check: () => { checks.push('check'); } } : undefined, updateReady,
+    // The updater starts on demand in main.cjs; here it is already running (or absent, unpackaged).
+    ensureUpdater: () => vm.runInContext('menuUpdates', context),
     startAwayFromDashboard: () => null, readDeviceInfo: () => null, connectComputer: () => null, showActivity: () => {},
   });
   vm.runInContext(main.slice(main.indexOf('const COMPUTER_SETTINGS_PAGES'), main.indexOf('function showActivity(')), context);
