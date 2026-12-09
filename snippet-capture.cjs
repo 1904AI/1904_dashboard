@@ -34,14 +34,15 @@ function encodeSelection(image, rect) {
   return { mime, data: bytes.toString('base64') };
 }
 
-function installSnippetCapture({ ipcMain, BrowserWindow, desktopCapturer, nativeImage, screen,
+// The snippet flow's three IPC handlers. main.cjs registers thin ones at startup and creates this on first use.
+function createSnippetCapture({ BrowserWindow, desktopCapturer, nativeImage, screen,
   getContents, getWindow, is1904, permission, theme }) {
   let active;
   const captureSources = type => desktopCapturer.getSources({ types: [type], thumbnailSize: THUMBNAIL_SIZE });
   const senderAllowed = (contents, frame) => contents && contents === getContents() &&
     !contents.isDestroyed() && frame && frame === contents.mainFrame && is1904(frame.url);
 
-  ipcMain.handle('1904:snippet-start', (event, requestId) => {
+  const start = (event, requestId) => {
     const { sender, senderFrame } = event;
     if (!senderAllowed(sender, senderFrame) || !getWindow()?.isFocused() ||
         typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) return null;
@@ -120,7 +121,7 @@ function installSnippetCapture({ ipcMain, BrowserWindow, desktopCapturer, native
 
       void prepare().catch(() => finish({ error: permission() === 'granted' ? 'unavailable' : 'permission' }));
     });
-  });
+  };
 
   function setImage(session, thumbnail) {
     // Normalize representations so the preview and crop use the same pixel grid on HiDPI displays.
@@ -142,12 +143,12 @@ function installSnippetCapture({ ipcMain, BrowserWindow, desktopCapturer, native
     };
   }
 
-  ipcMain.on('1904:snippet-cancel', (event, requestId) => {
+  const cancel = (event, requestId) => {
     if (active && active.sender === event.sender && active.senderFrame === event.senderFrame &&
         active.requestId === requestId) active.finish(null);
-  });
+  };
 
-  ipcMain.handle('1904:snippet-overlay', async (event, action, input) => {
+  const overlay = async (event, action, input) => {
     const session = active;
     if (!session?.window || session.window.isDestroyed() || event.sender !== session.window.webContents ||
         event.senderFrame !== event.sender.mainFrame || !isSnippetPage(event.senderFrame?.url) || !session.current()) return null;
@@ -186,7 +187,17 @@ function installSnippetCapture({ ipcMain, BrowserWindow, desktopCapturer, native
       return snapshot(session);
     }
     return null;
-  });
+  };
+
+  return { start, cancel, overlay };
 }
 
-module.exports = { installSnippetCapture, encodeSelection };
+function installSnippetCapture({ ipcMain, ...options }) {
+  const capture = createSnippetCapture(options);
+  ipcMain.handle('1904:snippet-start', capture.start);
+  ipcMain.on('1904:snippet-cancel', capture.cancel);
+  ipcMain.handle('1904:snippet-overlay', capture.overlay);
+  return capture;
+}
+
+module.exports = { createSnippetCapture, installSnippetCapture, encodeSelection };

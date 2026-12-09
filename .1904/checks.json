@@ -59,6 +59,27 @@
         "test/activity-window-ui.test.cjs"
       ],
       "automatic": true
+    },
+    {
+      "name": "desktop-startup",
+      "command": [
+        "node",
+        "--test",
+        "test/startup-order.test.cjs",
+        "test/startup-phases.test.cjs",
+        "test/startup-guard.test.cjs",
+        "test/desktop-accounts.test.cjs",
+        "test/desktop-settings.test.cjs",
+        "test/desktop-recovery.test.cjs",
+        "test/desktop-wake.test.cjs",
+        "test/screen-capture.test.cjs",
+        "test/snippet-capture.test.cjs",
+        "test/computer-policy.test.cjs",
+        "test/computer-proof.test.cjs",
+        "test/computer-sandbox.test.cjs",
+        "test/microphone-permission.test.cjs"
+      ],
+      "automatic": true
     }
   ]
 }

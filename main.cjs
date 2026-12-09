@@ -2,19 +2,20 @@ const { app, BrowserWindow, WebContentsView, clipboard, desktopCapturer, dialog,
 const { guardStartup, startSmokeReport } = require('./startup-guard.cjs');
 // A packaged build started with a debugging switch exits here, before Chromium or Node.js can act on it.
 guardStartup(app);
-const { execFile, spawn } = require('node:child_process');
 const { randomBytes, randomUUID } = require('node:crypto');
-const { existsSync, readFileSync, realpathSync } = require('node:fs');
+const { existsSync, realpathSync } = require('node:fs');
 const { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
-const { startUpdater } = require('./updater.cjs');
+// The critical path: what the main window, the active dashboard view and its first page need. Nothing else is
+// loaded before the window shows and the composer takes keystrokes (test/startup-order.test.cjs).
+const { lazy, createStartupGate, onDemandIpc } = require('./startup-phases.cjs');
 const { SCHEME, IMPORT_PATH, taskUrl, repositorySetupUrl, readLink, startSignIn, shouldOpenInExternalBrowser } = require('./desktop-links.cjs');
-const { readState, saveState, windowOptions } = require('./desktop-state.cjs');
+const { readState, readStateAsync, saveState, windowOptions } = require('./desktop-state.cjs');
 const {
   ACCOUNTS_FILE, DEFAULT_PARTITION, MAX_ACCOUNTS,
-  accountLabel, createAccountStore, isAccountId, isEmptyPending,
+  accountLabel, createAccountStore, isAccountId, isEmptyPending, readAccountsFile,
 } = require('./desktop-accounts.cjs');
 const {
   MAX_WARM_VIEWS, BACKGROUND_REFRESH_INTERVAL_MS, BACKGROUND_REFRESH_TICK_MS,
@@ -25,27 +26,31 @@ const { CRASH_WINDOW_MS, retryDelay, isServerFailure, retryTarget, recoveryView 
 const { createWakeCoordinator } = require('./desktop-wake.cjs');
 const { installContextMenu } = require('./context-menu.cjs');
 const { taskTabCommand } = require('./task-tab-keys.cjs');
-const { findBarBounds } = require('./find-in-page.cjs');
-const {
-  TASK_NOTICE_DEFAULT_HEIGHT, TASK_NOTICE_HIDE_MS, TASK_NOTICE_WIDTH,
-  createTaskNoticeController, normalizeTaskNotice, noticeBounds,
-} = require('./task-notice.cjs');
-const { installScreenCapture } = require('./screen-capture.cjs');
-const { installSnippetCapture } = require('./snippet-capture.cjs');
 const { createMicrophonePermission } = require('./microphone-permission.cjs');
 const microphonePermission = createMicrophonePermission({ systemPreferences });
-const computerPolicy = require('./computer-policy.cjs');
-const { connectPrompt, resumePrompt, createComputerLink, pairComputer } = require('./computer-link.cjs');
-const { createDesktopBrowserBridge, maskPairingCode } = require('./browser-bridge.cjs');
-const { createDeviceInfoReader } = require('./device-info.cjs');
-const readDeviceInfo = createDeviceInfoReader();
-const { createComputerBridge } = require('./computer-bridge.cjs');
-const { createPromptAsk } = require('./computer-approval.cjs');
-const computerProof = require('./computer-proof.cjs');
-const { awayBudgetPrompt, awayConfirmPrompt, awayDurationPrompt, createAwayLeases } = require('./computer-away.cjs');
-const { createActivityLog } = require('./computer-log.cjs');
-const computerDeploy = require('./computer-deploy.cjs');
-const deploySsh = require('./computer-deploy-ssh.cjs');
+// Loaded on first use: once the active dashboard is interactive (startupGate below), or when the person or a page
+// first asks for the feature. `name.member(...)` call sites read the same as with a plain require().
+const childProcess = lazy(() => require('node:child_process'));
+const updater = lazy(() => require('./updater.cjs'));
+const findBar = lazy(() => require('./find-in-page.cjs'));
+const taskNotice = lazy(() => require('./task-notice.cjs'));
+const screenCapture = lazy(() => require('./screen-capture.cjs'));
+const snippetCapture = lazy(() => require('./snippet-capture.cjs'));
+const deviceInfo = lazy(() => require('./device-info.cjs'));
+const browserBridge = lazy(() => require('./browser-bridge.cjs'));
+// The first request to 1904 loads computer-proof.cjs (and computer-policy.cjs): a page's own proof header is
+// always removed, so this is never skipped. The rest of Use My Computer waits for the gate or first use.
+const computerProof = lazy(() => require('./computer-proof.cjs'));
+const computerPolicy = lazy(() => require('./computer-policy.cjs'));
+const computerLinks = lazy(() => require('./computer-link.cjs'));
+const computerApproval = lazy(() => require('./computer-approval.cjs'));
+const computerAway = lazy(() => require('./computer-away.cjs'));
+const computerLogs = lazy(() => require('./computer-log.cjs'));
+const computerBridges = lazy(() => require('./computer-bridge.cjs'));
+const computerDeploy = lazy(() => require('./computer-deploy.cjs'));
+const deploySsh = lazy(() => require('./computer-deploy-ssh.cjs'));
+const resumePrompt = name => computerLinks.resumePrompt(name);
+const maskPairingCode = code => browserBridge.maskPairingCode(code);
 
 const ORIGIN = 'https://1904.ai';
 const AGENTS = `${ORIGIN}/agents`;
@@ -56,7 +61,11 @@ const PALETTE = {
   dark: { color: '#121416', symbolColor: '#e2e7ec' },
   light: { color: '#f6f8fa', symbolColor: '#20262d' },
 };
-const DASHBOARD_CSS = readFileSync(path.join(__dirname, 'dashboard.css'), 'utf8');
+// Read off the main thread while Chromium starts, never synchronously before the window; inserted on dom-ready.
+const dashboardCss = readFile(path.join(__dirname, 'dashboard.css'), 'utf8').catch(() => '');
+const WINDOW_STATE_FILE = 'window-state.json';
+// Background work starts this long after the app is ready if the dashboard never reports it is interactive.
+const INTERACTIVE_FALLBACK_MS = 10_000;
 const ACTIVITY_PAGE = path.join(__dirname, 'activity.html');
 const APPROVAL_PAGE = path.join(__dirname, 'approval.html');
 const DEPLOY_PAGE = path.join(__dirname, 'deploy.html');
@@ -92,7 +101,12 @@ let accountStore;
 const accountViews = createAccountViewPool({
   maxWarmViews: MAX_WARM_VIEWS,
   refreshIntervalMs: BACKGROUND_REFRESH_INTERVAL_MS,
+  waitForInteractive: true,
 });
+// Updates, Use My Computer and warming other accounts wait until the active dashboard is interactive.
+const startupGate = createStartupGate({ fallbackMs: INTERACTIVE_FALLBACK_MS });
+// The first window's saved bounds, read before the app was ready; later windows read the file again.
+let startupWindowState;
 let backgroundRefreshTimer;
 let warmPreloadTimer;
 let systemSuspended = false;
@@ -108,7 +122,7 @@ let taskNavigationReady = false;
 let taskNoticeWindow;
 let taskNoticeLoaded;
 let taskNoticeHideTimer;
-let taskNoticeHeight = TASK_NOTICE_DEFAULT_HEIGHT;
+let taskNoticeHeight;
 let taskNoticeController;
 let findView;
 let findViewLoaded;
@@ -127,10 +141,12 @@ let challengeUrl;
 const notices = new Map();
 const notified = new Set();
 let menuUpdates;
+let updaterStarted = false;
 let updateReady = false;
 // Use My Computer (see the section below main's window code).
 let computerLink;
 let computerBridge;
+let computerStarted = false;
 let desktopBrowserBridge;
 let browserConnectWindow;
 let browserPairingCode;
@@ -167,7 +183,7 @@ let computerLog;
 // webRequest id → the proof header for a message the dashboard is sending (see stampMessage).
 const pendingProofs = new Map();
 // The person's last real key press or click in the dashboard window: a message is stamped only right after one.
-const computerInput = computerProof.createInputTracker();
+const computerInput = lazy(() => computerProof.createInputTracker());
 
 function webUrl(value) {
   try {
@@ -447,6 +463,8 @@ function fromDashboard(details) {
 // A message the person sends from this window gets a proof only this process can make. The proof
 // covers the exact bytes sent; the header is added in onBeforeSendHeaders, after the page let go.
 async function stampMessage(profile, details) {
+  // A message sent before Use My Computer started in the background still gets its proof.
+  if (!computerStarted && computerPairingSaved()) ensureComputer();
   const linkInfo = computerLink?.info();
   if (!linkInfo || !computerProof.stampableRequest({ method: details.method, url: details.url, origin: ORIGIN }) || !fromDashboard(details)) return;
   const activeEmail = accountStore?.active().email;
@@ -532,11 +550,16 @@ function installPermissionRules(partition = activePartition()) {
     callback({});
   });
   const ordinaryPermissions = new Set(['clipboard-sanitized-write', 'fullscreen', 'notifications']);
-  const screenCaptureAllowed = installScreenCapture(profile, {
+  // The picker (screen-capture.cjs) loads on this session's first capture request or display-capture check.
+  let screenCaptureRules;
+  const screenCaptureFor = () => (screenCaptureRules ??= screenCapture.createScreenCapture({
     getContents: () => dashboardContents, getWindow: () => mainWindow, desktopCapturer, Menu, is1904,
     onError: () => dialog.showErrorBox('Could not capture your screen',
       'Check screen recording permissions for 1904 Desktop in your system settings, then try again. You can also attach an image file.'),
-  });
+  }));
+  // The same options as screen-capture.cjs's DISPLAY_MEDIA_OPTIONS (test/startup-order.test.cjs keeps them in step).
+  profile.setDisplayMediaRequestHandler((request, callback) => screenCaptureFor().handleRequest(request, callback), { useSystemPicker: true });
+  const screenCaptureAllowed = (contents, origin, isMainFrame) => screenCaptureFor().allowed(contents, origin, isMainFrame);
   profile.setPermissionCheckHandler((contents, permission, origin, details) => {
     if (permission === 'display-capture') return screenCaptureAllowed(contents, origin, details.isMainFrame);
     if (!is1904(contents?.getURL()) || !is1904(origin) || !details.isMainFrame) return false;
@@ -674,14 +697,15 @@ function taskNoticeDisplay() {
 
 function positionTaskNoticeWindow(height = taskNoticeHeight) {
   if (!taskNoticeWindow || taskNoticeWindow.isDestroyed()) return;
-  const bounds = noticeBounds(taskNoticeDisplay().workArea, TASK_NOTICE_WIDTH, height);
+  const bounds = taskNotice.noticeBounds(taskNoticeDisplay().workArea, taskNotice.TASK_NOTICE_WIDTH, height ?? taskNotice.TASK_NOTICE_DEFAULT_HEIGHT);
   taskNoticeHeight = bounds.height;
   taskNoticeWindow.setBounds(bounds, false);
 }
 
 function taskNoticeWindowNow() {
   if (taskNoticeWindow && !taskNoticeWindow.isDestroyed()) return taskNoticeWindow;
-  const bounds = noticeBounds(taskNoticeDisplay().workArea, TASK_NOTICE_WIDTH, taskNoticeHeight);
+  taskNoticeHeight ??= taskNotice.TASK_NOTICE_DEFAULT_HEIGHT;
+  const bounds = taskNotice.noticeBounds(taskNoticeDisplay().workArea, taskNotice.TASK_NOTICE_WIDTH, taskNoticeHeight);
   const win = new BrowserWindow({
     title: '1904 Notification',
     ...bounds,
@@ -727,7 +751,7 @@ function closeTaskNoticeWindow() {
 }
 
 function ensureTaskNoticeController() {
-  taskNoticeController ??= createTaskNoticeController({
+  taskNoticeController ??= taskNotice.createTaskNoticeController({
     createNonce: () => randomUUID(),
     onShow: payload => {
       void (async () => {
@@ -754,7 +778,7 @@ function ensureTaskNoticeController() {
       taskNoticeHideTimer = setTimeout(() => {
         taskNoticeHideTimer = undefined;
         if (!win.isDestroyed() && !taskNoticeController?.active()) win.hide();
-      }, TASK_NOTICE_HIDE_MS);
+      }, taskNotice.TASK_NOTICE_HIDE_MS);
     },
     onTimer: payload => {
       if (taskNoticeWindow && !taskNoticeWindow.isDestroyed()) {
@@ -830,7 +854,7 @@ function isFindBarSender(event) {
 
 function sizeFindBar(contentSize) {
   if (!findOpen || !mainWindow || mainWindow.isDestroyed() || !findView) return;
-  applyViewBounds(findView, findBarBounds(contentSize || mainWindow.getContentSize(), { chromeHeight: CHROME_HEIGHT }));
+  applyViewBounds(findView, findBar.findBarBounds(contentSize || mainWindow.getContentSize(), { chromeHeight: CHROME_HEIGHT }));
 }
 
 function ensureFindView() {
@@ -956,7 +980,7 @@ function installChromeHandlers() {
   ipcMain.handle('1904:task-notification', (event, item) => {
     if (event.sender !== dashboardContents || event.senderFrame !== event.sender.mainFrame ||
         !is1904(event.senderFrame?.url)) return false;
-    const normalized = normalizeTaskNotice(item, ORIGIN);
+    const normalized = taskNotice.normalizeTaskNotice(item, ORIGIN);
     if (!normalized) return false;
     if (process.platform === 'win32') {
       return ensureTaskNoticeController().enqueue(normalized);
@@ -976,6 +1000,13 @@ function installChromeHandlers() {
     notice.once('failed', () => { notices.delete(normalized.id); console.warn('1904 Desktop could not display a task notification.'); });
     notice.show();
     return true;
+  });
+  // The active dashboard has loaded and gone idle (dashboard-preload.cjs): background work may start. A page can
+  // only make that happen sooner; it decides nothing else.
+  ipcMain.on('1904:dashboard-interactive', (event) => {
+    if (event.sender === dashboardContents && event.senderFrame === event.sender.mainFrame && is1904(event.senderFrame?.url)) {
+      startupGate.open('interactive');
+    }
   });
   ipcMain.on('1904:recovery-retry', (event) => {
     if (mainWindow && event.sender === mainWindow.webContents && event.senderFrame === event.sender.mainFrame) retryNow();
@@ -1217,7 +1248,7 @@ function createAccountViewEntry(win, account, { visible = false, initialUrl = nu
   contents.on('dom-ready', () => {
     if (contents.isDestroyed()) return;
     if (is1904(contents.getURL())) {
-      void contents.insertCSS(DASHBOARD_CSS).catch(() => {});
+      void dashboardCss.then(css => (css && !contents.isDestroyed() ? contents.insertCSS(css) : undefined)).catch(() => {});
       accountViews.markReady(account.id);
     }
     if (contents !== dashboardContents) return;
@@ -1345,8 +1376,9 @@ function mountDashboardView(win, initialUrl, { reuseWarm = true, forceReload = f
 function createWindow() {
   const mac = process.platform === 'darwin';
   const palette = PALETTE[activeTheme()];
-  const stateFile = path.join(app.getPath('userData'), 'window-state.json');
-  const saved = readState(stateFile);
+  const stateFile = path.join(app.getPath('userData'), WINDOW_STATE_FILE);
+  const saved = startupWindowState ?? readState(stateFile);
+  startupWindowState = undefined;
   const bounds = windowOptions(saved.bounds, screen.getAllDisplays(), screen.getPrimaryDisplay(), { width: 640, height: 500 });
   const win = new BrowserWindow({
     title: '1904 Desktop', icon: ICON,
@@ -1633,6 +1665,20 @@ function installAccountHandlers() {
   });
 }
 
+// The auto-updater starts once the dashboard is interactive, or when Settings → 1904 Desktop first asks about it.
+// Its Help menu items are added when it starts.
+function ensureUpdater() {
+  if (!updaterStarted) {
+    updaterStarted = true;
+    menuUpdates = updater.startUpdater(() => mainWindow, () => {
+      updateReady = true;
+      installMenu();
+    });
+    if (menuUpdates) installMenu();
+  }
+  return menuUpdates;
+}
+
 function installMenu() {
   const mac = process.platform === 'darwin';
   const updates = menuUpdates;
@@ -1719,7 +1765,7 @@ function gitIdentity() {
     const git = ['/opt/homebrew/bin/git', '/usr/local/bin/git', '/Library/Developer/CommandLineTools/usr/bin/git',
       '/Applications/Xcode.app/Contents/Developer/usr/bin/git'].find(file => existsSync(file));
     if (!git) return {};
-    const get = key => new Promise(resolve => execFile(git, ['config', '--global', '--get', key],
+    const get = key => new Promise(resolve => childProcess.execFile(git, ['config', '--global', '--get', key],
       { cwd: '/', env: { HOME: os.homedir(), PATH: '/usr/bin:/bin' }, timeout: 5000 },
       (error, stdout) => resolve(error ? '' : String(stdout).trim())));
     const [name, email, lfs] = await Promise.all([get('user.name'), get('user.email'), get('filter.lfs.process')]);
@@ -1753,11 +1799,11 @@ async function confirmFullAccess() {
 // Away mode's questions: how long and whether with internet, then the command budget.
 async function awayChoice({ taskTitle }) {
   const parent = computerParent();
-  const duration = awayDurationPrompt(taskTitle);
+  const duration = computerAway.awayDurationPrompt(taskTitle);
   const first = await messageBox(duration, parent);
   const minutes = duration.minutes[first.response];
   if (!minutes) return undefined;
-  const budget = awayBudgetPrompt();
+  const budget = computerAway.awayBudgetPrompt();
   const second = await messageBox(budget, parent);
   const maxCommands = budget.budgets[second.response];
   if (!maxCommands) return undefined;
@@ -2178,13 +2224,13 @@ function connectComputer() {
     const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
     try {
       const platform = computerPlatform();
-      const connected = await pairComputer({
+      const connected = await computerLinks.pairComputer({
         link: computerLink, fetch: sessionFetch, origin: ORIGIN,
         computer: {
           name: computerPolicy.defaultComputerName(os.hostname()), platform, appVersion: app.getVersion(),
           shell: computerPolicy.computerShell({ platform, env: process.env, exists: existsSync }).name,
         },
-        confirm: async (name, person) => (await messageBox(connectPrompt(name, person), parent)).response === 1,
+        confirm: async (name, person) => (await messageBox(computerLinks.connectPrompt(name, person), parent)).response === 1,
         notice: ({ message, detail }) => messageBox({ type: 'info', title: 'Use My Computer', message, detail, buttons: ['OK'] }, parent),
       });
       if (connected) computerBridge.start();
@@ -2220,26 +2266,50 @@ async function disconnectComputer() {
   }
 }
 
+// Use My Computer starts once the dashboard is interactive when this computer is paired, and otherwise on the first
+// request for it (each of its IPC handlers, a stamped message, or the person connecting it).
+function ensureComputer() {
+  if (!computerStarted) {
+    computerStarted = true;
+    try {
+      startComputer();
+    } catch (error) {
+      console.warn('1904 Desktop could not start Use My Computer:', error?.message);
+    }
+  }
+  return computerBridge;
+}
+
+// Unpaired, nothing can arrive for this computer, so the bridge waits until a page or the person asks for it.
+// (Its start() polls only with a pairing; recipes are disarmed whenever it does start without one.)
+function computerPairingSaved() {
+  return Boolean(computerPlatform()) && existsSync(path.join(app.getPath('userData'), computerLinks.LINK_FILE));
+}
+
+function startComputerInBackground() {
+  if (computerPairingSaved()) ensureComputer();
+}
+
 function startComputer() {
   const platform = computerPlatform();
   if (!platform) return;
   const userData = app.getPath('userData');
-  computerLink = createComputerLink({ dir: userData, safeStorage, folderProblem: computerFolderProblem });
+  computerLink = computerLinks.createComputerLink({ dir: userData, safeStorage, folderProblem: computerFolderProblem });
   computerMessages = computerProof.createMessageLog({ file: path.join(userData, 'computer-messages.json') });
   let username = '';
   try { username = os.userInfo().username; } catch { /* left empty */ }
-  computerBridge = createComputerBridge({
+  computerBridge = computerBridges.createComputerBridge({
     origin: ORIGIN, fetch: computerFetch, link: computerLink, platform, home: os.homedir(), user: username, env: process.env,
     messages: computerMessages,
-    leases: createAwayLeases({ file: path.join(userData, 'computer-away.json') }),
-    log: computerLog = createActivityLog({ file: path.join(userData, 'computer-activity.jsonl') }),
+    leases: computerAway.createAwayLeases({ file: path.join(userData, 'computer-away.json') }),
+    log: computerLog = computerLogs.createActivityLog({ file: path.join(userData, 'computer-activity.jsonl') }),
     deploys: deployRecipes = computerDeploy.createDeployRecipes({ file: path.join(userData, computerDeploy.RECIPES_FILE) }),
     deploySecrets: deploySecrets = deploySsh.createDeploySecrets({ file: path.join(userData, deploySsh.SECRETS_FILE), vault: deploySsh.createVault(safeStorage) }),
     askSecret: askDeployPassword,
     userData, tmpRoot: os.tmpdir(), exists: existsSync, realpathSync,
-    fs: { mkdir, stat, mkdtemp, rm, realpath, writeFile }, spawn, kill: (pid, signal) => process.kill(pid, signal), gitIdentity,
+    fs: { mkdir, stat, mkdtemp, rm, realpath, writeFile }, spawn: childProcess.spawn, kill: (pid, signal) => process.kill(pid, signal), gitIdentity,
     clock: { now: () => Date.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: timer => clearTimeout(timer) },
-    ask: createPromptAsk({
+    ask: computerApproval.createPromptAsk({
       computerName: () => computerLink.info()?.name || computerPolicy.defaultComputerName(os.hostname()),
       showPrompt: showApprovalPrompt,
       closePrompt: closeApprovalPrompt,
@@ -2250,7 +2320,7 @@ function startComputer() {
     awayChoice,
     // true, false, or undefined where there is no Touch ID; then confirmLease asks once more.
     confirmPresence: confirmWithTouchId,
-    confirmLease: async lease => (await messageBox(awayConfirmPrompt(lease), computerParent())).response === 1,
+    confirmLease: async lease => (await messageBox(computerAway.awayConfirmPrompt(lease), computerParent())).response === 1,
     onChange: computerChanged,
     onOutput: queueComputerOutput,
     onDisconnected: computerChanged,
@@ -2335,8 +2405,14 @@ function showBrowserConnect() {
   return win;
 }
 
+// The desktop browser bridge is created on the first request for it. Its pairing server starts only with Set up.
+function ensureDesktopBrowser() {
+  if (!desktopBrowserBridge) startDesktopBrowser();
+  return desktopBrowserBridge;
+}
+
 function startDesktopBrowser() {
-  desktopBrowserBridge = createDesktopBrowserBridge({
+  desktopBrowserBridge = browserBridge.createDesktopBrowserBridge({
     file: path.join(app.getPath('userData'), 'browser-settings.json'), fetch: sessionFetch, origin: ORIGIN,
     confirm: async ({site}) => (await messageBox({type:'question',title:'Use your browser',message:'Share this browser tab with the task?',detail:`Website: ${site}\nOnly this selected tab is shared. Its page and screenshots go to the task; cookies stay on this computer. Browser actions still use the task’s approval controls.`,buttons:['Cancel','Share tab'],defaultId:0,cancelId:0,noLink:true},computerParent())).response === 1,
     onChange: () => sendBrowserConnectState(),
@@ -2352,21 +2428,21 @@ async function setupDesktopBrowser() {
   return desktopBrowserBridge.state();
 }
 function installDesktopBrowserHandlers() {
-  ipcMain.handle('1904:browser-state', event => isComputerDashboardSender(event) && desktopBrowserBridge ? desktopBrowserBridge.state() : null);
+  ipcMain.handle('1904:browser-state', event => isComputerDashboardSender(event) && ensureDesktopBrowser() ? desktopBrowserBridge.state() : null);
   ipcMain.handle('1904:browser-preference', (event,value) => {
-    if(!isComputerDashboardSender(event)||!desktopBrowserBridge||!['auto','desktop','cloud'].includes(value))return null;
+    if(!isComputerDashboardSender(event)||!ensureDesktopBrowser()||!['auto','desktop','cloud'].includes(value))return null;
     return desktopBrowserBridge.setPreference(value);
   });
   ipcMain.handle('1904:browser-setup', event => {
-    if(!isComputerDashboardSender(event)||!desktopBrowserBridge||!computerInput.decide({focused:Boolean(mainWindow?.isFocused())&&Boolean(dashboardContents?.isFocused())}).stamp)return null;
+    if(!isComputerDashboardSender(event)||!ensureDesktopBrowser()||!computerInput.decide({focused:Boolean(mainWindow?.isFocused())&&Boolean(dashboardContents?.isFocused())}).stamp)return null;
     return setupDesktopBrowser();
   });
   ipcMain.handle('1904:browser-execute', (event,input) => {
-    if(!isComputerDashboardSender(event)||!desktopBrowserBridge||!isTaskTitleBarPage(event.senderFrame?.url))return null;
+    if(!isComputerDashboardSender(event)||!ensureDesktopBrowser()||!isTaskTitleBarPage(event.senderFrame?.url))return null;
     return desktopBrowserBridge.execute(input);
   });
   ipcMain.handle('1904:browser-focus', (event,input) => {
-    if(!isComputerDashboardSender(event)||!desktopBrowserBridge||!isTaskTitleBarPage(event.senderFrame?.url))return null;
+    if(!isComputerDashboardSender(event)||!ensureDesktopBrowser()||!isTaskTitleBarPage(event.senderFrame?.url))return null;
     return desktopBrowserBridge.focus(input);
   });
   ipcMain.handle('1904:browser-release', (event,input) => {
@@ -2521,7 +2597,7 @@ function runSetup(file, args, { env, stdin, timeoutMs = deploySsh.SETUP_TIMEOUT_
     const out = { stdout: '', stderr: '' };
     const hasStdin = typeof stdin === 'string';
     try {
-      child = spawn(file, args, { env, stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' });
+      child = childProcess.spawn(file, args, { env, stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' });
     } catch (error) {
       resolve({ code: null, stdout: '', stderr: String(error?.message ?? error) });
       return;
@@ -2863,7 +2939,8 @@ async function removeDeployRecipe(appId) {
   return { ok: true, state: deployState() };
 }
 
-function installDeployHandlers() {
+// `ipcMain` is onDemandIpc(ipcMain, ensureComputer): Use My Computer is running before any of these handlers runs.
+function installDeployHandlers(ipcMain) {
   ipcMain.handle('1904:deploy-state', async (event) => {
     if (!isDeploySender(event)) return null;
     await syncDeploys().catch(() => false);
@@ -2951,9 +3028,22 @@ function installDeployHandlers() {
   ipcMain.handle('1904:computer-deploy-recipes', event => isComputerDashboardSender(event) ? deploySummaries() : null);
 }
 
+let deviceInfoReader;
+function readDeviceInfo() {
+  deviceInfoReader ??= deviceInfo.createDeviceInfoReader();
+  return deviceInfoReader();
+}
+
 function installComputerHandlers() {
-  ipcMain.handle('1904:computer-state', event => isComputerDashboardSender(event) ? computerState() : null);
+  // Device info is not Use My Computer: reading it never starts the computer bridge.
   ipcMain.handle('1904:device-info', event => isComputerDashboardSender(event) ? readDeviceInfo() : null);
+  installUseMyComputerHandlers(onDemandIpc(ipcMain, ensureComputer));
+}
+
+// `ipcMain` is onDemandIpc(ipcMain, ensureComputer): each request finds Use My Computer running, even one that
+// arrives before the dashboard is interactive.
+function installUseMyComputerHandlers(ipcMain) {
+  ipcMain.handle('1904:computer-state', event => isComputerDashboardSender(event) ? computerState() : null);
   // Connecting asks 1904 for a pairing before its question, so the page may start it only right after
   // the person typed or clicked in the window, with it in front.
   ipcMain.handle('1904:computer-connect', event => {
@@ -2994,10 +3084,13 @@ function installComputerHandlers() {
   });
   // 1904 Desktop itself, for the same Settings page: its version and whether an update is waiting. The check is
   // the one in the Help menu, and its answer is our own dialog; the page hears nothing back.
-  ipcMain.handle('1904:app-info', event => isComputerDashboardSender(event)
-    ? { version: app.getVersion(), updates: Boolean(menuUpdates), updateReady: Boolean(menuUpdates) && updateReady } : null);
+  ipcMain.handle('1904:app-info', event => {
+    if (!isComputerDashboardSender(event)) return null;
+    ensureUpdater();
+    return { version: app.getVersion(), updates: Boolean(menuUpdates), updateReady: Boolean(menuUpdates) && updateReady };
+  });
   ipcMain.on('1904:app-check-updates', (event) => {
-    if (!isComputerDashboardSender(event) || !menuUpdates) return;
+    if (!isComputerDashboardSender(event) || !ensureUpdater()) return;
     if (!computerInput.decide({ focused: Boolean(mainWindow?.isFocused()) && Boolean(dashboardContents?.isFocused()) }).stamp) return;
     void menuUpdates.check();
   });
@@ -3040,13 +3133,46 @@ function installComputerHandlers() {
   });
 }
 
+// Taking a snippet loads snippet-capture.cjs on the first request; before that none can be active.
+let snippets;
+function snippetCaptureNow() {
+  snippets ??= snippetCapture.createSnippetCapture({
+    BrowserWindow, desktopCapturer, nativeImage, screen,
+    getContents: () => dashboardContents, getWindow: () => mainWindow, is1904: isTaskTitleBarPage,
+    permission: () => process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted',
+    theme: activeTheme,
+  });
+  return snippets;
+}
+
+function installSnippetHandlers() {
+  ipcMain.handle('1904:snippet-start', (event, requestId) => snippetCaptureNow().start(event, requestId));
+  ipcMain.on('1904:snippet-cancel', (event, requestId) => snippets?.cancel(event, requestId));
+  ipcMain.handle('1904:snippet-overlay', (event, action, input) => (snippets ? snippets.overlay(event, action, input) : null));
+}
+
+// Background work, in this order, once the active dashboard is interactive (or after INTERACTIVE_FALLBACK_MS).
+function queueBackgroundStartup() {
+  startupGate.whenOpen('updates', ensureUpdater);
+  startupGate.whenOpen('Use My Computer', startComputerInBackground);
+  // The installers register the app-1904 scheme too; this only claims it back, so it can wait.
+  startupGate.whenOpen('the app-1904 link handler', () => { if (app.isPackaged) app.setAsDefaultProtocolClient(SCHEME); });
+  startupGate.whenOpen('other accounts', () => {
+    accountViews.markInteractive();
+    scheduleWarmPreload(WARM_STARTUP_DELAY_MS);
+  });
+}
+
 app.setName('1904 Desktop');
 if (process.platform === 'win32') app.setAppUserModelId('ai.1904.desktop');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  if (app.isPackaged) app.setAsDefaultProtocolClient(SCHEME);
+  // Read while Chromium starts, so neither the first window nor the active account waits on disk once it is ready.
+  const userData = app.getPath('userData');
+  const accountsFile = path.join(userData, ACCOUNTS_FILE);
+  const startupFiles = Promise.all([readStateAsync(path.join(userData, WINDOW_STATE_FILE)), readAccountsFile(accountsFile)]);
   const fromArgs = args => args.map(value => readLink(value, ORIGIN)).find(Boolean);
   queuedLink = fromArgs(process.argv);
   app.on('web-contents-created', (_event, contents) => {
@@ -3071,33 +3197,22 @@ if (!app.requestSingleInstanceLock()) {
     computerQuitting = true;
     void computerBridge.shutdown().finally(() => app.quit());
   });
-  void app.whenReady().then(() => {
-    accountStore = createAccountStore({ file: path.join(app.getPath('userData'), ACCOUNTS_FILE) });
+  void app.whenReady().then(() => startupFiles).then(([windowState, storedAccounts]) => {
+    startupWindowState = windowState;
+    accountStore = createAccountStore({ file: accountsFile, stored: storedAccounts });
     installPermissionRules(activePartition());
     installMenu();
     installChromeHandlers();
     installAccountHandlers();
+    // Every handler is in place before the first page loads; the features behind them start on first use.
     installComputerHandlers();
-    installDeployHandlers();
+    installDeployHandlers(onDemandIpc(ipcMain, ensureComputer));
     installDesktopBrowserHandlers();
-    installSnippetCapture({
-      ipcMain, BrowserWindow, desktopCapturer, nativeImage, screen,
-      getContents: () => dashboardContents, getWindow: () => mainWindow, is1904: isTaskTitleBarPage,
-      permission: () => process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted',
-      theme: activeTheme,
-    });
+    installSnippetHandlers();
+    queueBackgroundStartup();
     desktopReady = true;
     showDashboard();
     startSmokeReport({ file: process.env.DESKTOP_SMOKE_REPORT, origin: ORIGIN, chrome: () => mainWindow?.webContents, dashboard: () => dashboardContents });
-    // Defer updater & background bridges until after mainWindow has started loading so cold-start paint stays snappy.
-    setImmediate(() => {
-      menuUpdates = startUpdater(() => mainWindow, () => {
-        updateReady = true;
-        installMenu();
-      });
-      if (menuUpdates) installMenu();
-      startComputer();
-      startDesktopBrowser();
-    });
+    startupGate.arm();
   });
 }

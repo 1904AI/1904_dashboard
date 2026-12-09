@@ -3,7 +3,9 @@
 // No Electron in here, so every decision can be tested with plain Node.
 
 const path = require('node:path');
-const { appFolderProblem } = require('./computer-sandbox.cjs');
+// computer-sandbox.cjs is loaded only when a macOS folder choice is checked: computer-proof.cjs needs this module's
+// constants for the first dashboard request, long before any command runs.
+const appFolderProblem = input => require('./computer-sandbox.cjs').appFolderProblem(input);
 
 // ── Mirrored from 1904's wire contract. Change both together; test/computer-policy.test.cjs pins them. ──
 

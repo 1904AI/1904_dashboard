@@ -1,12 +1,30 @@
 const { readFileSync, renameSync, writeFileSync } = require('node:fs');
+const { readFile } = require('node:fs/promises');
+
+function parseState(text) {
+  const value = JSON.parse(text);
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+function unreadable(error) {
+  if (error.code !== 'ENOENT') console.warn('1904 Desktop could not read window preferences.');
+  return {};
+}
 
 function readState(file) {
   try {
-    const value = JSON.parse(readFileSync(file, 'utf8'));
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    return parseState(readFileSync(file, 'utf8'));
   } catch (error) {
-    if (error.code !== 'ENOENT') console.warn('1904 Desktop could not read window preferences.');
-    return {};
+    return unreadable(error);
+  }
+}
+
+/** readState without blocking: main.cjs starts it before the app is ready, so the first window never waits on disk. */
+async function readStateAsync(file) {
+  try {
+    return parseState(await readFile(file, 'utf8'));
+  } catch (error) {
+    return unreadable(error);
   }
 }
 
@@ -37,4 +55,4 @@ function windowOptions(saved, displays, primary, minimum) {
   };
 }
 
-module.exports = { readState, saveState, windowOptions };
+module.exports = { readState, readStateAsync, saveState, windowOptions };

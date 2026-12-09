@@ -163,6 +163,14 @@ if (process.isMainFrame && window.location.origin === 'https://1904.ai') {
       }
     }
   });
+  // Once the page has loaded and the renderer has first gone idle (hydrated, so the composer takes keystrokes),
+  // 1904 Desktop starts its background work: updates, Use My Computer and warming other accounts. Carries nothing.
+  // A preload runs at document start, so 'load' is always still ahead.
+  window.addEventListener('load', () => {
+    const send = () => ipcRenderer.send('1904:dashboard-interactive');
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(send, { timeout: 3000 });
+    else setTimeout(send, 0);
+  }, { once: true });
   // In-page Find fallback: when the dashboard declines Ctrl/Cmd+F (e.g. New Task, evidence panel,
   // overview, or Settings), open 1904 Desktop's own Find bar after synchronous page handlers run.
   window.addEventListener('keydown', event => {
