@@ -27,7 +27,7 @@
     "@electron/fuses": "1.8.0",
     "electron": "45.4.1",
     "electron-builder": "26.18.0",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "yaml": "2.9.1"
   },
   "overrides": {
