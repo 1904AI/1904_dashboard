@@ -153,3 +153,39 @@ test('window open handler opens App login in the external browser and sizes in-a
   assert.equal(opened.length, 0);
   assert.equal(fromUntrusted.action, 'allow');
 });
+
+test('Windows titleBarOverlay stays transparent and 1px above the title-bar divider', () => {
+  const context = vm.createContext({});
+  const constsStart = source.indexOf('const CHROME_HEIGHT =');
+  const constsEnd = source.indexOf('const dashboardCss =', constsStart);
+  const fnStart = source.indexOf('function titleBarOverlayOptions(');
+  const fnEnd = source.indexOf('\nfunction syncTitleBar(', fnStart);
+  vm.runInContext(source.slice(constsStart, constsEnd) + '\n' + source.slice(fnStart, fnEnd), context);
+
+  assert.deepEqual({ ...context.titleBarOverlayOptions('light') }, {
+    color: '#00000000',
+    symbolColor: '#20262d',
+    height: 43,
+  });
+  assert.deepEqual({ ...context.titleBarOverlayOptions('dark') }, {
+    color: '#00000000',
+    symbolColor: '#e2e7ec',
+    height: 43,
+  });
+  assert.deepEqual({ ...context.titleBarOverlayOptions('light', { focused: false }) }, {
+    color: '#00000000',
+    symbolColor: '#5c6c7c',
+    height: 43,
+  });
+  assert.deepEqual({ ...context.titleBarOverlayOptions('dark', { focused: false }) }, {
+    color: '#00000000',
+    symbolColor: '#8f9aa5',
+    height: 43,
+  });
+  const approvalHeight = vm.runInContext('APPROVAL_CHROME_HEIGHT', context);
+  assert.deepEqual({ ...context.titleBarOverlayOptions('light', { height: approvalHeight - 1 }) }, {
+    color: '#00000000',
+    symbolColor: '#20262d',
+    height: 39,
+  });
+});

@@ -57,9 +57,11 @@ const AGENTS = `${ORIGIN}/agents`;
 const PARTITION = DEFAULT_PARTITION;
 const ICON = path.join(__dirname, 'assets', 'icon.png');
 const CHROME_HEIGHT = 44;
+const APPROVAL_CHROME_HEIGHT = 40;
+const TITLE_BAR_OVERLAY_COLOR = '#00000000';
 const PALETTE = {
-  dark: { color: '#121416', symbolColor: '#e2e7ec' },
-  light: { color: '#f6f8fa', symbolColor: '#20262d' },
+  dark: { color: '#121416', symbolColor: '#e2e7ec', inactiveSymbolColor: '#8f9aa5' },
+  light: { color: '#f6f8fa', symbolColor: '#20262d', inactiveSymbolColor: '#5c6c7c' },
 };
 // Read off the main thread while Chromium starts, never synchronously before the window; inserted on dom-ready.
 const dashboardCss = readFile(path.join(__dirname, 'dashboard.css'), 'utf8').catch(() => '');
@@ -590,6 +592,15 @@ function activeTheme() {
   return dashboardTheme ?? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
 }
 
+function titleBarOverlayOptions(theme, { height = CHROME_HEIGHT - 1, focused = true } = {}) {
+  const palette = PALETTE[theme] || PALETTE.light;
+  return {
+    color: TITLE_BAR_OVERLAY_COLOR,
+    symbolColor: focused ? palette.symbolColor : palette.inactiveSymbolColor,
+    height,
+  };
+}
+
 function syncTitleBar() {
   const desiredSource = dashboardTheme ?? 'system';
   if (nativeTheme.themeSource !== desiredSource) {
@@ -620,7 +631,12 @@ function syncTitleBar() {
   }
   if (approvalWindow && !approvalWindow.isDestroyed()) {
     approvalWindow.setBackgroundColor(palette.color);
-    if (process.platform !== 'darwin') approvalWindow.setTitleBarOverlay({ ...palette, height: 40 });
+    if (process.platform !== 'darwin') {
+      approvalWindow.setTitleBarOverlay(titleBarOverlayOptions(theme, {
+        height: APPROVAL_CHROME_HEIGHT - 1,
+        focused: approvalWindow.isFocused(),
+      }));
+    }
     approvalWindow.webContents.send('1904:approval-theme', theme);
   }
   if (taskNoticeWindow && !taskNoticeWindow.isDestroyed()) {
@@ -631,7 +647,9 @@ function syncTitleBar() {
   }
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.setBackgroundColor(palette.color);
-  if (process.platform !== 'darwin') mainWindow.setTitleBarOverlay({ ...palette, height: CHROME_HEIGHT });
+  if (process.platform !== 'darwin') {
+    mainWindow.setTitleBarOverlay(titleBarOverlayOptions(theme, { focused: mainWindow.isFocused() }));
+  }
   mainWindow.webContents.send('1904:chrome-theme', theme);
   mainWindow.webContents.send('1904:chrome-task-title-bar', taskTitleBar);
 }
@@ -1375,7 +1393,8 @@ function mountDashboardView(win, initialUrl, { reuseWarm = true, forceReload = f
 
 function createWindow() {
   const mac = process.platform === 'darwin';
-  const palette = PALETTE[activeTheme()];
+  const theme = activeTheme();
+  const palette = PALETTE[theme];
   const stateFile = path.join(app.getPath('userData'), WINDOW_STATE_FILE);
   const saved = startupWindowState ?? readState(stateFile);
   startupWindowState = undefined;
@@ -1387,12 +1406,21 @@ function createWindow() {
     backgroundColor: palette.color,
     titleBarStyle: mac ? 'hiddenInset' : 'hidden',
     ...(mac ? { trafficLightPosition: { x: 14, y: 15 } } : {
-      titleBarOverlay: { ...palette, height: CHROME_HEIGHT }, autoHideMenuBar: true,
+      titleBarOverlay: titleBarOverlayOptions(theme), autoHideMenuBar: true,
     }),
     webPreferences: { ...SAFE_PREFERENCES, preload: path.join(__dirname, 'chrome-preload.cjs') },
   });
   mainWindow = win;
   win.on('resize', sizeDashboard);
+  if (!mac) {
+    const syncOverlayFocus = () => {
+      if (!win.isDestroyed()) {
+        win.setTitleBarOverlay(titleBarOverlayOptions(activeTheme(), { focused: win.isFocused() }));
+      }
+    };
+    win.on('focus', syncOverlayFocus);
+    win.on('blur', syncOverlayFocus);
+  }
   const syncFullscreen = () => {
     if (!win.isDestroyed()) win.webContents.send('1904:chrome-fullscreen', win.isFullScreen());
   };
@@ -2025,18 +2053,33 @@ function settleApproval(answer) {
 function approvalWindowNow() {
   if (approvalWindow && !approvalWindow.isDestroyed()) return approvalWindow;
   const mac = process.platform === 'darwin';
-  const palette = PALETTE[activeTheme()];
+  const theme = activeTheme();
+  const palette = PALETTE[theme];
   const parent = computerParent();
   const win = new BrowserWindow({
     title: 'Use My Computer', icon: ICON, width: 720, height: 680, minWidth: 520, minHeight: 400,
     parent: parent && !parent.isDestroyed() ? parent : undefined, modal: false, show: false,
     minimizable: false, maximizable: false, fullscreenable: false, backgroundColor: palette.color,
     titleBarStyle: 'hidden',
-    ...(mac ? { trafficLightPosition: { x: 14, y: 13 } } : { titleBarOverlay: { ...palette, height: 40 } }),
+    ...(mac ? { trafficLightPosition: { x: 14, y: 13 } } : {
+      titleBarOverlay: titleBarOverlayOptions(theme, { height: APPROVAL_CHROME_HEIGHT - 1 }),
+    }),
     webPreferences: { ...SAFE_PREFERENCES, preload: path.join(__dirname, 'approval-preload.cjs') },
   });
   approvalWindow = win;
-  win.on('focus', () => { if (approvalPending) approvalPending.focusedAt = Date.now(); });
+  win.on('focus', () => {
+    if (approvalPending) approvalPending.focusedAt = Date.now();
+    if (!mac && !win.isDestroyed()) {
+      win.setTitleBarOverlay(titleBarOverlayOptions(activeTheme(), { height: APPROVAL_CHROME_HEIGHT - 1, focused: true }));
+    }
+  });
+  if (!mac) {
+    win.on('blur', () => {
+      if (!win.isDestroyed()) {
+        win.setTitleBarOverlay(titleBarOverlayOptions(activeTheme(), { height: APPROVAL_CHROME_HEIGHT - 1, focused: false }));
+      }
+    });
+  }
   win.on('closed', () => {
     if (approvalWindow === win) approvalWindow = undefined;
     // Closing the window is a Decline.

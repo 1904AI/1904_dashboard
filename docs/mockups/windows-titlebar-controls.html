@@ -1,0 +1,812 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1904 Desktop (Windows) — Title Bar Controls Mockup</title>
+  <style>
+    :root {
+      --shipt-canvas: #f6f8fa;
+      --shipt-surface: #ffffff;
+      --shipt-surface-quiet: #f2f6fa;
+      --shipt-border: #dce4ec;
+      --shipt-text: #17212c;
+      --shipt-text-muted: #56636f;
+      --shipt-text-quiet: #5c6c7c;
+      --shipt-brand-strong: #456086;
+      --shipt-sidebar-selected: #edf3f8;
+      --shipt-control-border: #c5d0dc;
+      --win-broken-bg: #f6f8fa;
+      --win-symbol: #17212c;
+      --win-hover: rgba(0, 0, 0, 0.055);
+      --win-close-hover: #c42b1c;
+      --win-close-symbol: #ffffff;
+      --danger-soft: #e06c65;
+      --pill-blue-bg: #edf4fc;
+      --pill-blue-ink: #365a84;
+      --btn-muted-bg: #9aa7b8;
+      --btn-muted-text: #ffffff;
+      --frame-shadow: 0 18px 48px rgba(14, 27, 42, 0.14), 0 2px 8px rgba(14, 27, 42, 0.06);
+      --page-bg: #eef2f6;
+      --badge-ok-bg: #dcfce7;
+      --badge-ok-ink: #166534;
+      --badge-bad-bg: #fee2e2;
+      --badge-bad-ink: #991b1b;
+    }
+
+    html[data-theme="dark"] {
+      --shipt-canvas: #121416;
+      --shipt-surface: #1b1e21;
+      --shipt-surface-quiet: #22262a;
+      --shipt-border: #363c42;
+      --shipt-text: #f4f5f6;
+      --shipt-text-muted: #c1c8cf;
+      --shipt-text-quiet: #8f9aa5;
+      --shipt-brand-strong: #a9c7e8;
+      --shipt-sidebar-selected: #29313a;
+      --shipt-control-border: #4a535c;
+      --win-broken-bg: #121416;
+      --win-symbol: #e2e7ec;
+      --win-hover: rgba(255, 255, 255, 0.08);
+      --win-close-hover: #c42b1c;
+      --win-close-symbol: #ffffff;
+      --danger-soft: #f08a84;
+      --pill-blue-bg: #223040;
+      --pill-blue-ink: #a9c7e8;
+      --btn-muted-bg: #4b5563;
+      --btn-muted-text: #d1d5db;
+      --frame-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.35);
+      --page-bg: #0c0e10;
+      --badge-ok-bg: #143622;
+      --badge-ok-ink: #4ade80;
+      --badge-bad-bg: #3b181b;
+      --badge-bad-ink: #f87171;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--page-bg);
+      color: var(--shipt-text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      padding: 24px 20px 48px;
+    }
+
+    .shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Controls bar */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--shipt-surface);
+      border: 1px solid var(--shipt-border);
+      border-radius: 12px;
+      padding: 12px 16px;
+    }
+
+    .toolbar-title {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .toolbar-title h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+    .toolbar-title p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--shipt-text-muted);
+    }
+
+    .controls-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--shipt-surface-quiet);
+      border: 1px solid var(--shipt-border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .segmented button {
+      border: 0;
+      background: transparent;
+      color: var(--shipt-text-muted);
+      font: 550 12.5px/1 "Segoe UI", system-ui, sans-serif;
+      padding: 7px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .segmented button:hover {
+      color: var(--shipt-text);
+    }
+    .segmented button[aria-pressed="true"] {
+      background: var(--shipt-surface);
+      color: var(--shipt-text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    .toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--shipt-border);
+      background: var(--shipt-surface);
+      color: var(--shipt-text);
+      font: 550 12.5px/1 "Segoe UI", system-ui, sans-serif;
+      padding: 7px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .toggle-pill:hover { background: var(--shipt-surface-quiet); }
+    .toggle-pill[aria-pressed="true"] {
+      border-color: var(--shipt-brand-strong);
+      background: var(--shipt-sidebar-selected);
+    }
+
+    /* Simulated Windows 11 App Window */
+    .win-frame {
+      background: var(--shipt-canvas);
+      border: 1px solid var(--shipt-border);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: var(--frame-shadow);
+    }
+
+    /* Row 1: Unified Desktop Title Bar (44px) */
+    .titlebar {
+      position: relative;
+      height: 44px;
+      background: var(--shipt-surface);
+      border-bottom: 1px solid var(--shipt-border);
+      display: flex;
+      align-items: center;
+      padding-left: 10px;
+      padding-right: 138px; /* Matches Windows native caption overlay width */
+      gap: 8px;
+      user-select: none;
+    }
+
+    /* Option B: Seamless borderless header */
+    .win-frame[data-mode="borderless"] .titlebar {
+      border-bottom-color: transparent;
+    }
+
+    .lead-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-right: 10px;
+      height: 100%;
+      border-right: 1px solid var(--shipt-border);
+    }
+    .win-frame[data-mode="borderless"] .lead-group {
+      border-right-color: transparent;
+    }
+
+    .app-mark {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      background: var(--shipt-brand-strong);
+      color: #ffffff;
+      font-size: 9px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      letter-spacing: -0.04em;
+    }
+    html[data-theme="dark"] .app-mark { color: #121416; }
+
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--shipt-text-muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .icon-btn:hover { background: var(--shipt-surface-quiet); color: var(--shipt-text); }
+    .icon-btn.danger { color: var(--danger-soft); }
+    .icon-btn.danger:hover { background: rgba(224, 108, 101, 0.12); }
+
+    /* Task Tabs */
+    .tabs {
+      display: flex;
+      align-items: flex-end;
+      height: 100%;
+      padding-top: 6px;
+      gap: 2px;
+      flex: 1;
+      min-width: 0;
+    }
+    .tab {
+      height: 37px;
+      padding: 0 12px;
+      border-radius: 8px 8px 0 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      color: var(--shipt-text-muted);
+      max-width: 200px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tab.active {
+      background: var(--shipt-surface);
+      color: var(--shipt-text);
+      font-weight: 600;
+      border: 1px solid var(--shipt-border);
+      border-bottom: 1px solid var(--shipt-surface);
+      margin-bottom: -1px;
+      position: relative;
+      z-index: 2;
+    }
+    .win-frame[data-mode="borderless"] .tab.active {
+      background: var(--shipt-surface-quiet);
+      border: 1px solid var(--shipt-border);
+      border-radius: 7px;
+      height: 30px;
+      margin-bottom: 6px;
+    }
+    .tab-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #456086;
+      flex: none;
+    }
+
+    /* Right app utilities in titlebar */
+    .titlebar-utils {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+      padding-right: 6px;
+    }
+
+    .status-chip {
+      height: 28px;
+      padding: 0 10px 0 6px;
+      border-radius: 8px;
+      border: 1px solid var(--shipt-border);
+      background: var(--shipt-surface);
+      color: var(--shipt-text);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .status-chip-icon {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--pill-blue-bg);
+      color: var(--pill-blue-ink);
+      display: grid;
+      place-items: center;
+    }
+
+    .caption-divider {
+      width: 1px;
+      height: 16px;
+      background: var(--shipt-border);
+      margin-left: 2px;
+      opacity: 0;
+      transition: opacity 150ms ease;
+    }
+    .win-frame[data-sep="true"] .caption-divider {
+      opacity: 1;
+    }
+
+    /* Windows Native titleBarOverlay simulation */
+    .win-overlay {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 138px;
+      display: grid;
+      grid-template-columns: repeat(3, 46px);
+      z-index: 10;
+    }
+
+    /* Mode: Current (Broken) -> opaque --shipt-canvas, 44px tall (covers border-bottom!) */
+    .win-frame[data-mode="broken"] .win-overlay {
+      height: 44px;
+      background: var(--win-broken-bg);
+    }
+
+    /* Mode: Continuous Line (Option A) -> transparent, 43px tall (stops 1px above border-bottom!) */
+    .win-frame[data-mode="continuous"] .win-overlay {
+      height: 43px;
+      background: transparent;
+    }
+
+    /* Mode: Borderless (Option B) -> transparent, 44px tall */
+    .win-frame[data-mode="borderless"] .win-overlay {
+      height: 44px;
+      background: transparent;
+    }
+
+    .win-btn {
+      border: 0;
+      background: transparent;
+      color: var(--win-symbol);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+      transition: background 90ms ease, color 90ms ease;
+    }
+    .win-btn:hover { background: var(--win-hover); }
+    .win-btn.close:hover {
+      background: var(--win-close-hover);
+      color: var(--win-close-symbol);
+    }
+
+    /* Row 2: Workflow Sub-header */
+    .workflow-bar {
+      height: 44px;
+      background: var(--shipt-surface);
+      border-bottom: 1px solid var(--shipt-border);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 0 14px;
+    }
+    .win-frame[data-mode="broken"] .workflow-bar,
+    .win-frame[data-mode="continuous"] .workflow-bar {
+      background: var(--shipt-canvas);
+    }
+    .win-frame[data-mode="borderless"] .workflow-bar {
+      background: var(--shipt-surface);
+      height: 42px;
+    }
+
+    .submitting-pill {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--shipt-text-muted);
+      background: var(--shipt-surface);
+      color: var(--shipt-text);
+      font-size: 12.5px;
+      font-weight: 550;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .spinner {
+      width: 12px;
+      height: 12px;
+      border: 1.8px solid var(--shipt-text);
+      border-top-color: transparent;
+      border-radius: 50%;
+    }
+    .wf-label {
+      font-size: 12px;
+      font-weight: 550;
+      color: var(--shipt-text-muted);
+    }
+    .wf-split {
+      display: inline-flex;
+      border: 1px solid var(--shipt-border);
+      border-radius: 8px;
+      overflow: hidden;
+      height: 30px;
+    }
+    .wf-split span {
+      display: inline-flex;
+      align-items: center;
+      padding: 0 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .wf-split .wf-review {
+      background: var(--shipt-surface);
+      color: var(--shipt-text-quiet);
+    }
+    .wf-split .wf-submit {
+      background: var(--btn-muted-bg);
+      color: var(--btn-muted-text);
+    }
+
+    /* Workspace Body + Right Rail */
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 48px;
+      min-height: 210px;
+      background: var(--shipt-canvas);
+    }
+    .canvas-area {
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .msg-stub {
+      height: 16px;
+      width: 62%;
+      border-radius: 8px;
+      background: var(--pill-blue-bg);
+    }
+    .card-stub {
+      max-width: 520px;
+      height: 44px;
+      border-radius: 12px;
+      border: 1px solid var(--shipt-border);
+      background: var(--shipt-surface);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 0 14px;
+    }
+    .card-stub .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #9f293b;
+    }
+    .right-rail {
+      background: var(--shipt-surface);
+      border-left: 1px solid var(--shipt-border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 0;
+      gap: 14px;
+      color: var(--shipt-text-muted);
+    }
+
+    /* Annotation & Zoom Comparison Grid */
+    .analysis-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--shipt-surface);
+      border: 1px solid var(--shipt-border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 650;
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 650;
+      padding: 3px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .badge.bad { background: var(--badge-bad-bg); color: var(--badge-bad-ink); }
+    .badge.ok { background: var(--badge-ok-bg); color: var(--badge-ok-ink); }
+
+    /* 2x Magnified Corner Strips */
+    .zoom-strip {
+      position: relative;
+      height: 68px;
+      border-radius: 8px;
+      border: 1px solid var(--shipt-border);
+      overflow: hidden;
+      background: var(--shipt-canvas);
+    }
+    .zoom-top {
+      position: relative;
+      height: 44px;
+      background: var(--shipt-surface);
+      border-bottom: 2px solid var(--shipt-border); /* 2px to make 1px hairline obvious */
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: 126px;
+      gap: 8px;
+    }
+    .zoom-top.no-line { border-bottom-color: transparent; }
+    .zoom-overlay {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 120px;
+      display: grid;
+      grid-template-columns: repeat(3, 40px);
+    }
+    .zoom-overlay.broken {
+      height: 44px;
+      background: var(--win-broken-bg);
+    }
+    .zoom-overlay.fixed-43 {
+      height: 42px;
+      background: transparent;
+    }
+    .zoom-overlay.fixed-borderless {
+      height: 44px;
+      background: transparent;
+    }
+    .zoom-bottom {
+      height: 24px;
+      background: var(--shipt-canvas);
+      padding: 4px 10px;
+      font-size: 11px;
+      color: var(--shipt-text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .zoom-bottom.merged {
+      background: var(--shipt-surface);
+    }
+
+    .card p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--shipt-text-muted);
+    }
+    code {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 11.5px;
+      background: var(--shipt-surface-quiet);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--shipt-text);
+    }
+
+    .status-note {
+      font-size: 12.5px;
+      color: var(--shipt-text-muted);
+      background: var(--shipt-surface);
+      border: 1px solid var(--shipt-border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .status-note strong { color: var(--shipt-text); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="toolbar">
+      <div class="toolbar-title">
+        <h1>1904 Desktop (Windows) — Window Controls Title Bar Fix</h1>
+        <p>Hover the <code>—</code> <code>□</code> <code>×</code> buttons below to test how the hover highlight interacts with the 1px divider line.</p>
+      </div>
+      <div class="controls-group">
+        <div class="segmented" role="group" aria-label="Title bar style">
+          <button type="button" data-set-mode="broken" aria-pressed="false">Current (Bug)</button>
+          <button type="button" data-set-mode="continuous" aria-pressed="true">Option A: Continuous Line</button>
+          <button type="button" data-set-mode="borderless" aria-pressed="false">Option B: No Line</button>
+        </div>
+        <button type="button" class="toggle-pill" id="sepToggle" aria-pressed="true">Utility Divider</button>
+        <button type="button" class="toggle-pill" id="themeToggle" aria-pressed="false">Dark Mode</button>
+      </div>
+    </div>
+
+    <div class="status-note" id="modeCaption">
+      <span><strong>Option A (Recommended):</strong> Transparent <code>titleBarOverlay</code> (<code>#00000000</code>) at <code>height: 43px</code> (<code>CHROME_HEIGHT - 1</code>). Background matches <code>--shipt-surface</code> automatically, and the 1px bottom line runs edge-to-edge under <code>— □ ×</code>.</span>
+      <span><code>height: 43px</code> · <code>color: #00000000</code></span>
+    </div>
+
+    <!-- Simulated Windows 11 App Window -->
+    <section class="win-frame" id="winFrame" data-mode="continuous" data-sep="true" aria-label="1904 Desktop Windows preview">
+      <div class="titlebar">
+        <div class="lead-group">
+          <span class="app-mark" aria-hidden="true">19</span>
+          <button class="icon-btn" type="button" aria-label="Toggle sidebar">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg>
+          </button>
+        </div>
+
+        <div class="tabs">
+          <div class="tab active"><span class="tab-dot"></span><span>Fix Windows titlebar controls</span></div>
+          <div class="tab"><span>Desktop release notes</span></div>
+        </div>
+
+        <div class="titlebar-utils">
+          <span class="status-chip">
+            <span class="status-chip-icon">
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5v-7M3 5l3-3 3 3"/></svg>
+            </span>
+            <span>Checking app…</span>
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 7.5l3-3"/></svg>
+          </span>
+
+          <button class="icon-btn danger" type="button" aria-label="Delete task">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M5 4.5l.6 8.2a1 1 0 0 0 1 .8h2.8a1 1 0 0 0 1-.8L11 4.5"/></svg>
+          </button>
+
+          <button class="icon-btn" type="button" aria-label="More options">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>
+          </button>
+
+          <span class="caption-divider" aria-hidden="true"></span>
+        </div>
+
+        <!-- Windows Native Caption Controls (titleBarOverlay) -->
+        <div class="win-overlay" aria-label="Windows window controls">
+          <button class="win-btn" type="button" title="Minimize" aria-label="Minimize">
+            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1"/></svg>
+          </button>
+          <button class="win-btn" type="button" title="Maximize" aria-label="Maximize">
+            <svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/></svg>
+          </button>
+          <button class="win-btn close" type="button" title="Close" aria-label="Close">
+            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor" stroke-width="1"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="workflow-bar">
+        <span class="submitting-pill"><span class="spinner" aria-hidden="true"></span>Submitting</span>
+        <span class="wf-label">Code changes</span>
+        <div class="wf-split">
+          <span class="wf-review">Review</span>
+          <span class="wf-submit">Submitting…</span>
+        </div>
+      </div>
+
+      <div class="workspace">
+        <div class="canvas-area">
+          <div class="msg-stub"></div>
+          <div class="card-stub"><span class="dot"></span></div>
+        </div>
+        <aside class="right-rail" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5.5L13 5.5V14H4z"/><path d="M9.5 2v3.5H13"/></svg>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2.2"/><path d="M2 8h3.8M10.2 8H14"/></svg>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="8.5" rx="1.5"/><path d="M5.5 14h5"/></svg>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.8"/><path d="M5 6.5l2 1.5-2 1.5M8.5 9.5h2.5"/></svg>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Side-by-side Close-Up Comparison -->
+    <div class="analysis-grid">
+      <div class="card">
+        <div class="card-head">
+          <h2>Current (Broken)</h2>
+          <span class="badge bad">Color mismatch + clipped line</span>
+        </div>
+        <div class="zoom-strip">
+          <div class="zoom-top">
+            <span style="font-size:11px;color:var(--shipt-text-muted)">…</span>
+            <div class="zoom-overlay broken">
+              <span class="win-btn"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1"/></svg></span>
+              <span class="win-btn"><svg width="9" height="9" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/></svg></span>
+              <span class="win-btn"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor" stroke-width="1"/></svg></span>
+            </div>
+          </div>
+          <div class="zoom-bottom">
+            <span>Opaque <code>#f6f8fa</code> / <code>#121416</code> box</span>
+            <span>Line cut at <code>x = -138px</code></span>
+          </div>
+        </div>
+        <p><code>PALETTE</code> in <code>main.cjs</code> still uses <code>--shipt-canvas</code> while unified tabs switched the bar to <code>--shipt-surface</code>, and <code>height: 44</code> covers the <code>y = 43</code> bottom border.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Option A: Continuous Hairline</h2>
+          <span class="badge ok">Recommended</span>
+        </div>
+        <div class="zoom-strip">
+          <div class="zoom-top">
+            <span style="font-size:11px;color:var(--shipt-text-muted)">…</span>
+            <div class="zoom-overlay fixed-43">
+              <span class="win-btn"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1"/></svg></span>
+              <span class="win-btn"><svg width="9" height="9" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/></svg></span>
+              <span class="win-btn"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor" stroke-width="1"/></svg></span>
+            </div>
+          </div>
+          <div class="zoom-bottom">
+            <span>Transparent <code>#00000000</code></span>
+            <span><code>height: 43px</code> preserves line</span>
+          </div>
+        </div>
+        <p>Matches VS Code &amp; Linear on Windows: transparent overlay inherits any surface or custom theme color, and <code>CHROME_HEIGHT - 1</code> keeps hover fills above the continuous 1px line.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Option B: Borderless Header</h2>
+          <span class="badge ok">Calmest / fewest lines</span>
+        </div>
+        <div class="zoom-strip">
+          <div class="zoom-top no-line">
+            <span style="font-size:11px;color:var(--shipt-text-muted)">…</span>
+            <div class="zoom-overlay fixed-borderless">
+              <span class="win-btn"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1"/></svg></span>
+              <span class="win-btn"><svg width="9" height="9" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/></svg></span>
+              <span class="win-btn"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor" stroke-width="1"/></svg></span>
+            </div>
+          </div>
+          <div class="zoom-bottom merged">
+            <span>Merged <code>--shipt-surface</code></span>
+            <span>No top divider at all</span>
+          </div>
+        </div>
+        <p>Removes the line between the title bar and workflow bar so both rows read as one unified surface, leaving only a single bottom divider above the workspace canvas.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const frame = document.getElementById('winFrame');
+    const caption = document.getElementById('modeCaption');
+    const sepToggle = document.getElementById('sepToggle');
+    const themeToggle = document.getElementById('themeToggle');
+    const modeButtons = document.querySelectorAll('[data-set-mode]');
+
+    const captions = {
+      broken: '<span><strong>Current (Bug):</strong> Opaque <code>titleBarOverlay</code> painted with <code>--shipt-canvas</code> (<code>#f6f8fa</code> / <code>#121416</code>) at <code>height: 44px</code> over the <code>--shipt-surface</code> (<code>#ffffff</code> / <code>#1b1e21</code>) title bar — creates a grey/dark rectangle and slices off the 1px bottom line.</span><span><code>height: 44px</code> · <code>color: #f6f8fa</code></span>',
+      continuous: '<span><strong>Option A (Recommended):</strong> Transparent <code>titleBarOverlay</code> (<code>#00000000</code>) at <code>height: 43px</code> (<code>CHROME_HEIGHT - 1</code>). Background matches <code>--shipt-surface</code> automatically, and the 1px bottom line runs edge-to-edge under <code>— □ ×</code>.</span><span><code>height: 43px</code> · <code>color: #00000000</code></span>',
+      borderless: '<span><strong>Option B (Borderless Header):</strong> Transparent <code>titleBarOverlay</code> (<code>#00000000</code>) + unified <code>--shipt-surface</code> across both top rows with no middle divider line, eliminating stacked horizontal rules.</span><span><code>height: 44px</code> · <code>border-bottom: 0</code></span>'
+    };
+
+    modeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-set-mode');
+        frame.setAttribute('data-mode', mode);
+        caption.innerHTML = captions[mode];
+        modeButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      });
+    });
+
+    sepToggle.addEventListener('click', () => {
+      const next = frame.getAttribute('data-sep') !== 'true';
+      frame.setAttribute('data-sep', String(next));
+      sepToggle.setAttribute('aria-pressed', String(next));
+    });
+
+    themeToggle.addEventListener('click', () => {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      themeToggle.setAttribute('aria-pressed', String(!isDark));
+    });
+  </script>
+</body>
+</html>
